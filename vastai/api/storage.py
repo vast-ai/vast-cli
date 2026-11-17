@@ -209,6 +209,7 @@ def show_volumes(client, type="all"):
         "local": "local_volume",
         "network": "network_volume",
         "all": "all_volume",
+        "cloud": "cloud_volume",
     }
     vol_type = types.get(type, "all_volume")
     r = client.get("/volumes", query_args={"owner": "me", "type": vol_type})
@@ -286,6 +287,28 @@ def create_volume(client, id, size=15, name=None):
         json_blob["name"] = name
 
     r = client.put("/volumes/", json_data=json_blob)
+    r.raise_for_status()
+    return r.json()
+
+
+def create_cloud_volume(client, region, label=None):
+    """Create a cloud volume in a region.
+
+    PUT /volumes/ with volume_type "cloud". A cloud volume has no size: it bills the data it stores.
+    """
+    json_blob = {"volume_type": "cloud", "region": region}
+
+    if label:
+        json_blob["label"] = label
+
+    r = client.put("/volumes/", json_data=json_blob)
+    r.raise_for_status()
+    return r.json()
+
+
+def delete_cloud_volume(client, id):
+    """Delete a cloud volume by its CV id: DELETE /volumes/ with volume_type "cloud"."""
+    r = client.delete("/volumes/", json_data={"volume_type": "cloud", "id": int(id)})
     r.raise_for_status()
     return r.json()
 

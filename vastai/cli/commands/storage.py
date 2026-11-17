@@ -584,6 +584,44 @@ def create__network_volume(args):
 
 
 @parser.command(
+    argument("--region", help="Region of the cloud volume, e.g. US", type=str, required=True),
+    argument("-n", "--label", help="Optional name of the cloud volume.", type=str),
+    usage="vastai create cloud-volume --region REGION [--label NAME]",
+    help="Create a cloud volume",
+    epilog=deindent("""
+        Creates a cloud volume in a region. It has no size: it bills the data it stores.
+        Mount it on an instance with --env '-v CV.<id>:/path' on "vastai create instance".
+    """),
+)
+def create__cloud_volume(args):
+    """Create a cloud volume."""
+    client = get_client(args)
+    result = storage_api.create_cloud_volume(client, region=args.region, label=args.label)
+    if args.raw:
+        return result
+    else:
+        print("Created. {}".format(result))
+
+
+@parser.command(
+    argument("id", help="CV id of the cloud volume (the number in CV.<id>)", type=int),
+    usage="vastai delete cloud-volume ID",
+    help="Delete a cloud volume",
+    epilog=deindent("""
+        Deletes the cloud volume CV.<ID>. All instances using it must be destroyed first.
+    """),
+)
+def delete__cloud_volume(args):
+    """Delete a cloud volume."""
+    client = get_client(args)
+    result = storage_api.delete_cloud_volume(client, id=args.id)
+    if args.raw:
+        return result
+    else:
+        print("Deleted. {}".format(result))
+
+
+@parser.command(
     argument("id", help="id of volume contract", type=int),
     usage="vastai delete volume ID",
     help="Delete a volume",
@@ -633,7 +671,7 @@ def clone__volume(args):
 # ---------------------------------------------------------------------------
 
 @parser.command(
-    argument("-t", "--type", help="volume type to display. Default to all. Possible values are \"local\", \"all\", \"network\"", type=str, default="all"),
+    argument("-t", "--type", help="volume type to display. Default to all. Possible values are \"local\", \"all\", \"network\", \"cloud\"", type=str, default="all"),
     usage="vastai show volumes [OPTIONS]",
     help="Show stats on owned volumes.",
     epilog=deindent("""

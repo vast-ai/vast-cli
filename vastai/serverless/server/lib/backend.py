@@ -3,6 +3,7 @@ import sys
 import json
 import time
 import base64
+import math
 import dataclasses
 import logging
 from asyncio import sleep, gather, Semaphore, create_task
@@ -30,6 +31,7 @@ from aiohttp import (
     ClientSession,
     ClientConnectorError,
     ClientTimeout,
+    FormData,
     TCPConnector,
 )
 import asyncio
@@ -60,6 +62,7 @@ log = logging.getLogger(__file__)
 LOG_POLL_INTERVAL = 0.1
 # Defines waiting interval for session garbage collection
 SESSION_GC_INTERVAL = 5.0
+MAX_SESSION_LIFETIME = 24 * 60 * 60.0
 BENCHMARK_INDICATOR_FILE = ".has_benchmark"
 MAX_PUBKEY_FETCH_ATTEMPTS = 5
 
@@ -297,10 +300,43 @@ class Backend:
     async def session_create_handler(self, request: web.Request) -> web.Response:
         try:
             data = await request.json()
-            auth_data = data.get("auth_data")
-            payload = data.get("payload")
         except json.JSONDecodeError:
             return web.json_response(dict(error="invalid JSON"), status=422)
+
+        if not isinstance(data, dict):
+            return web.json_response(dict(error="invalid JSON"), status=422)
+        auth_data = data.get("auth_data")
+        payload = data.get("payload")
+        if not isinstance(auth_data, dict):
+            return web.json_response(dict(auth_data="field missing"), status=422)
+        if not isinstance(payload, dict):
+            return web.json_response(dict(payload="field missing"), status=422)
+
+        lifetime = payload.get("lifetime", 60.0)
+        if (
+            isinstance(lifetime, bool)
+            or not isinstance(lifetime, (int, float))
+            or not math.isfinite(lifetime)
+            or lifetime <= 0
+        ):
+            return web.json_response(
+                dict(error="lifetime must be a positive number"), status=422
+            )
+        lifetime = min(lifetime, MAX_SESSION_LIFETIME)
+
+        on_close_route = payload.get("on_close_route")
+        if on_close_route is not None and not isinstance(on_close_route, str):
+            return web.json_response(
+                dict(error="on_close_route must be a string"), status=422
+            )
+
+        if not self.unsecured:
+            try:
+                signed_auth_data = AuthData.from_json_msg(auth_data)
+            except JsonDataException as e:
+                return web.json_response(data=e.message, status=422)
+            if self.__check_signature(signed_auth_data) is False:
+                return web.Response(status=401)
 
         now = time.time()
         session_request_metrics = RequestMetrics(
@@ -322,18 +358,14 @@ class Backend:
                 return web.Response(status=429)
 
             # Set the session expiration time, and the TTL extension per request/get
-            lifetime = payload.get("lifetime", 60.0)
             now = time.time()
             expiration = now + lifetime
 
             session_id = self.generate_session_id()
 
-            on_close_route = None
             on_close_payload = None
-            if payload.get("on_close_route") is not None:
-                on_close_route = payload.get("on_close_route")
-                if payload.get("on_close_payload") is not None:
-                    on_close_payload = payload.get("on_close_payload")
+            if on_close_route is not None:
+                on_close_payload = payload.get("on_close_payload")
 
             session = Session(
                 session_id=session_id,
@@ -457,7 +489,10 @@ class Backend:
                 session = self.sessions.get(session_id)
                 if session is None:
                     return web.json_response(dict(error="invalid session"), status=410)
-                session.expiration += session.lifetime
+                session.expiration = min(
+                    session.expiration + session.lifetime,
+                    time.time() + MAX_SESSION_LIFETIME,
+                )
                 session.requests.append(request)
                 session.session_reqnum += 1
                 request_metrics.session = session
@@ -717,11 +752,50 @@ class Backend:
         else:
             return await self.__call_api(handler=handler, payload=payload)
 
+    @staticmethod
+    def __build_form_data(fields: Dict[str, Any]) -> FormData:
+        """A (filename, bytes, content_type) tuple is a file part, a list repeats the field,
+        None is omitted, a dict or nested list is sent as JSON, other scalars as text.
+        Bare bytes are refused: pass a file tuple."""
+        form = FormData(default_to_multipart=True)   # multipart even with no file part
+        for name, value in fields.items():
+            values = value if isinstance(value, list) else [value]
+            for item in values:
+                if item is None:
+                    continue
+                if isinstance(item, tuple):
+                    filename, content, content_type = item
+                    form.add_field(
+                        name, content, filename=filename, content_type=content_type
+                    )
+                elif isinstance(item, (bytes, bytearray)):
+                    raise TypeError(
+                        f"multipart field {name!r}: bytes must be a file part "
+                        "(filename, bytes, content_type)"
+                    )
+                elif isinstance(item, (dict, list)):
+                    form.add_field(name, json.dumps(item))
+                elif isinstance(item, bool):
+                    form.add_field(name, "true" if item else "false")
+                else:
+                    form.add_field(name, str(item))
+        return form
+
     async def __call_api(
         self, handler: EndpointHandler[ApiPayload_T], payload: ApiPayload_T
     ) -> ClientResponse:
+        multipart_fields = payload.generate_payload_multipart()
+        if multipart_fields is not None:
+            log.debug(
+                f"posting multipart to endpoint: '{handler.endpoint}', "
+                f"fields: {list(multipart_fields)}"
+            )
+            return await self.session.post(
+                url=handler.endpoint, data=self.__build_form_data(multipart_fields)
+            )
         api_payload = payload.generate_payload_json()
-        log.debug(f"posting to endpoint: '{handler.endpoint}', payload: {api_payload}")
+        # Keys only: values carry prompts and inline media.
+        log.debug(f"posting to endpoint: '{handler.endpoint}', payload keys: {list(api_payload) if isinstance(api_payload, dict) else type(api_payload).__name__}")
         return await self.session.post(url=handler.endpoint, json=api_payload)
 
     async def __call_remote_dispatch_function(
@@ -765,7 +839,7 @@ class Backend:
             except (ValueError, TypeError):
                 return False
 
-        message = {"url": auth_data.url}
+        message = {"url": self.metrics.url}
 
         if verify_signature(
             json.dumps(message, indent=4, sort_keys=True), auth_data.signature

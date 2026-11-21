@@ -335,6 +335,26 @@ class hidden_aliases(object):
     def append(self, x):
         self.l.append(x)
 
+def is_search_quota_exceeded(r):
+    """A daily search quota 429 lasts until UTC midnight, so retrying it just burns requests."""
+    try:
+        return r.json().get("error") == "search_quota_exceeded"
+    except (ValueError, AttributeError):
+        return False
+
+def retry_delay(r, backoff):
+    """Seconds to wait before retrying a 429, honoring Retry-After; None to give up.
+
+    A search quota 429 or a Retry-After over 60s is not retried.
+    """
+    if is_search_quota_exceeded(r):
+        return None
+    try:
+        wait = float(r.headers["Retry-After"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return backoff
+    return wait if wait <= 60 else None
+
 def http_request(verb, args, req_url, headers: dict[str, str] | None = None, json_data = None):
     if not headers:
         headers = apiheaders(args)
@@ -362,11 +382,11 @@ def http_request(verb, args, req_url, headers: dict[str, str] | None = None, jso
         else:
             r = session.send(prep)
 
-        if (r.status_code == 429):
-            time.sleep(t)
-            t *= 1.5
-        else:
+        delay = retry_delay(r, t) if r.status_code == 429 else None
+        if delay is None or i == args.retry - 1:
             break
+        time.sleep(delay)
+        t *= 1.5
     return r
 
 def http_get(args, req_url, headers = None, json = None):
@@ -1742,6 +1762,25 @@ def vm__copy(args: argparse.Namespace):
         print("failed with error {r.status_code}".format(**locals()));
 '''
 
+def exit_on_copy_refusal(response):
+    """Print why a cloud copy was refused and exit non-zero, or return.
+
+    The API answers a refusal with a named reason and a sentence written for the
+    person who typed the command. Raising for status instead would replace that
+    sentence with a stack trace, and a bare status check would let a refusal
+    carried in a 200 body print "Cloud Copy Started".
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if response.status_code == 200 and body.get("success", True):
+        return
+    message = body.get("msg") or response.text or f"HTTP {response.status_code}"
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
 @parser.command(
     argument("--src", help="path to source of object to copy", type=str),
     argument("--dst", help="path to target of copy operation", type=str, default="/workspace"),
@@ -1860,13 +1899,9 @@ def cloud__copy(args: argparse.Namespace):
                 return
         
     r = http_post(args, url, headers=headers,json=req_json)
-    r.raise_for_status()
-    if (r.status_code == 200):
-        print("Cloud Copy Started - check instance status bar for progress updates (~30 seconds delayed).")
-        print("When the operation is finished you should see 'Cloud Copy Operation Finished' in the instance status bar.")  
-    else:
-        print(r.text);
-        print("failed with error {r.status_code}".format(**locals()));
+    exit_on_copy_refusal(r)
+    print("Cloud Copy Started - check instance status bar for progress updates (~30 seconds delayed).")
+    print("When the operation is finished you should see 'Cloud Copy Operation Finished' in the instance status bar.")
 
 
 @parser.command(
@@ -2603,6 +2638,8 @@ def create__subaccount(args):
 
         Notes:
           - You cannot create a team from within another team account.
+          - Your API key keeps acting on your personal account. To work in the team,
+            switch to it in the console and create an API key there.
 
         For more details, see:
         https://vast.ai/docs/teams-quickstart
@@ -7699,7 +7736,19 @@ def update__team_role(args):
     """)
 )
 def update__template(args):
-    url = apiurl(args, f"/template/")
+    url = apiurl(args, "/api/v1/template/")
+    lookup_url = apiurl(args, "/template/", {"select_cols": ["*"], "select_filters": {"hash_id": {"eq": args.HASH_ID}}})
+    lookup = http_get(args, lookup_url, headers=headers)
+    lookup.raise_for_status()
+    matches = lookup.json().get("templates", [])
+    if not matches:
+        print(f"No template found with hash_id {args.HASH_ID}")
+        return 1
+    if len(matches) > 1:
+        me = http_get(args, apiurl(args, "/users/current"), headers=headers)
+        me.raise_for_status()
+        own = [match for match in matches if match.get("creator_id") == me.json().get("id")]
+        matches = own or matches
     jup_direct = args.jupyter and args.direct
     ssh_direct = args.ssh and args.direct
     use_ssh = args.ssh or args.jupyter
@@ -7715,6 +7764,7 @@ def update__template(args):
     
     extra_filters = parse_query(args.search_params, default_search_query, offers_fields, offers_alias, offers_mult)
     template = {
+        "id": matches[0]["id"],
         "hash_id": args.HASH_ID,
         "name" : args.name,
         "image" : args.image,
@@ -7750,7 +7800,8 @@ def update__template(args):
         if rj["success"]:
             print(f"updated template: {json.dumps(rj['template'], indent=1)}")
         else:
-            print("template update failed")
+            print(rj.get("msg", "template update failed"))
+            return 1
     except requests.exceptions.JSONDecodeError as e:
         print(str(e))
         #print(r.text)

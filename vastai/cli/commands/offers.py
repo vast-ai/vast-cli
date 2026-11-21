@@ -30,7 +30,7 @@ parser = _get_parser()
     argument("--limit", type=int, help=""),
     argument("--storage", type=float, default=5.0, help="Amount of storage to use for pricing, in GiB. default=5.0GiB"),
     argument("-o", "--order", type=str, help="Comma-separated list of fields to sort on. postfix field with - to sort desc. ex: -o 'num_gpus,total_flops-'.  default='score-'", default='score-'),
-    argument("query", help="Query to search for. default: 'external=false rentable=true verified=true', pass -n to ignore default", nargs="*", default=None),
+    argument("query", help="Query to search for. default: 'external=false rentable=true verified=true cpu_arch in [amd64,arm64]', pass -n to ignore default", nargs="*", default=None),
     usage="vastai search offers [--help] [--api-key API_KEY] [--raw] <query>",
     help="Search for instance types using custom query",
     epilog=deindent("""
@@ -139,6 +139,9 @@ def search__offers(args):
 
         if args.query is not None:
             query = parse_query(args.query, query, offers_fields, offers_alias, offers_mult)
+        if not args.no_default:
+            # Request every cpu arch like the console (CLN-3461); explicit cpu_arch wins.
+            query.setdefault("cpu_arch", {"in": ["amd64", "arm64"]})
 
         order = []
         for name in args.order.split(","):
@@ -548,6 +551,14 @@ def create__template(args):
     argument("--public", help="make template available to public", action="store_true"),
     usage="vastai update template HASH_ID",
     help="Update an existing template",
+    epilog=deindent("""
+        Edits create a new version of the template with a new hash id; the original stays
+        valid for anyone already using it. Send the full template, not only the changed fields.
+
+        Examples:
+
+        vastai update template c81e7ab0e928a508510d1979346de10d --name "tgi-llama2-7B-quantized" --image "ghcr.io/huggingface/text-generation-inference:1.0.3" --env "-p 3000:3000 -e MODEL_ARGS='--model-id TheBloke/Llama-2-7B-chat-GPTQ --quantize gptq'" --onstart-cmd 'wget -O - https://raw.githubusercontent.com/vast-ai/vast-pyworker/main/scripts/launch_tgi.sh | bash' --search_params "gpu_ram>=23 num_gpus=1 gpu_name=RTX_3090 inet_down>128 direct_port_count>3 disk_space>=192 driver_version>=535086005 rented=False" --disk_space 8.0 --ssh --direct
+    """),
 )
 def update__template(args):
     """Update an existing template."""
@@ -576,9 +587,22 @@ def update__template(args):
         if rj.get("success"):
             print(f"updated template: {json.dumps(rj['template'], indent=1)}")
         else:
-            print("template update failed")
+            print(rj.get("msg", "template update failed"))
+            return 1
     except Exception as e:
-        print(str(e))
+        print(_response_msg(getattr(e, "response", None)) or str(e))
+        return 1
+
+
+def _response_msg(response):
+    """Return the API's msg from an error response body, or None when there is none."""
+    if response is None:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("msg") if isinstance(body, dict) else None
 
 
 @parser.command(

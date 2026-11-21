@@ -265,7 +265,7 @@ vastai delete scheduled-job <id>                         # Delete scheduled job
 ```bash
 vastai search templates "pytorch"                        # Search templates
 vastai create template --name "x" --image "img"          # Create template
-vastai update template <id> ...                          # Update template
+vastai update template <hash_id> ...                     # Update template (edits create a new version)
 vastai delete template <id>                              # Delete template
 ```
 
@@ -298,7 +298,7 @@ vastai show deposit <id>                                 # Reserved instance dep
 ### Teams
 
 ```bash
-vastai create team --name "myteam"                       # Create team
+vastai create team --team-name "myteam"                  # Create team; your key stays on your personal account
 vastai show members                                      # List team members
 vastai invite member --email user@example.com            # Invite member
 vastai remove member <id>                                # Remove member

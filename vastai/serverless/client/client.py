@@ -1,5 +1,5 @@
 # client.py
-from .connection import _make_request
+from .connection import _make_request, _require_public_worker_url
 from .endpoint import Endpoint, Endpoint_
 from .managed import ManagedEndpoint, ManagedDeployment
 from .worker import Worker
@@ -505,6 +505,7 @@ class _ServerlessBase(Generic[R]):
         self, endpoint, session_id: int, session_auth: str, timeout: float = 10.0
     ):
         try:
+            _require_public_worker_url(session_auth.get("url"))
             result = await _make_request(
                 client=self,
                 url=session_auth.get("url"),
@@ -515,6 +516,7 @@ class _ServerlessBase(Generic[R]):
                 retries=1,
                 timeout=timeout,
                 stream=False,
+                allow_redirects=False,
             )
 
             if not result.get("ok"):
@@ -549,6 +551,7 @@ class _ServerlessBase(Generic[R]):
             self.logger.debug(
                 f"Attempting to end session {session.session_id} at {session.url}"
             )
+            _require_public_worker_url(session.url)
             result = await _make_request(
                 client=self,
                 url=session.url,
@@ -562,6 +565,7 @@ class _ServerlessBase(Generic[R]):
                 retries=1,
                 timeout=timeout,
                 stream=False,
+                allow_redirects=False,
             )
 
             if not result.get("ok"):
@@ -745,6 +749,7 @@ class _ServerlessBase(Generic[R]):
                     tracker.status = "In Progress"
                     tracker.start_time = time.time()
 
+                _require_public_worker_url(worker_url)
                 # Transport/JSON failures may raise; HTTP errors return ok=False.
                 try:
                     result = await _make_request(
@@ -757,6 +762,8 @@ class _ServerlessBase(Generic[R]):
                         retries=1,  # avoid stacking retries with the outer loop
                         timeout=worker_timeout,
                         stream=stream,
+                        allow_non_json=True,
+                        allow_redirects=False,
                     )
                 except (
                     aiohttp.ClientConnectorError,
@@ -831,7 +838,12 @@ class _ServerlessBase(Generic[R]):
                     }
 
                 # Success
-                worker_response = result.get("stream") if stream else result.get("json")
+                if stream:
+                    worker_response = result.get("stream")
+                elif result.get("content") is not None:
+                    worker_response = result.get("content")
+                else:
+                    worker_response = result.get("json")
 
                 tracker.status = "Complete"
                 tracker.complete_time = time.time()
@@ -843,6 +855,7 @@ class _ServerlessBase(Generic[R]):
                     "ok": result.get("ok"),
                     "status": result.get("status"),
                     "text": result.get("text"),
+                    "content_type": result.get("content_type"),
                     "latency": tracker.complete_time - tracker.start_time,
                     "url": worker_url,
                     "request_idx": request_idx,

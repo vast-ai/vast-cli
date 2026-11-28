@@ -8,8 +8,8 @@
 #
 # Renders the same release manifest CI would publish (real uv checksums from
 # GitHub), then runs scripts/install.sh against it via file:// — everything
-# else is exactly the production path: installs to ~/.vastai, links
-# ~/.local/bin/vastai, consent-gated PATH edit, real PyPI download.
+# else is exactly the production path: installs to ~/.local/share/vastai,
+# links ~/.local/bin/vastai, consent-gated PATH edit, real PyPI download.
 #
 # --from-source builds the working tree with poetry and installs that wheel
 # through the same path, so unreleased features (e.g. `vastai update`) can be
@@ -18,7 +18,9 @@
 #   python3 -m http.server 8901 --directory DIR &
 #   VASTAI_MANIFEST_URL=http://127.0.0.1:8901/manifest.json vastai update --check
 #
-# Uninstall: rm -rf ~/.vastai ~/.local/bin/vastai
+# Uninstall: rm -rf "$XDG_DATA_HOME/vastai" ~/.local/bin/vastai
+#            (default XDG_DATA_HOME is ~/.local/share; use whatever
+#            VASTAI_INSTALL_DIR/XDG_DATA_HOME you installed with, if overridden)
 
 set -euo pipefail
 
@@ -27,6 +29,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 from_source=""
+manifest_flags=()
 passthrough=()
 for arg in "$@"; do
     case "$arg" in
@@ -48,13 +51,15 @@ else
     # Default to the latest released tag: that's what the hosted manifest will say.
     version="${VASTAI_VERSION:-$(git -C "$repo" describe --tags --abbrev=0 | sed 's/^v//')}"
     wheel="$tmp/dummy.whl"
-    # install.sh never reads the wheel hash (uv verifies PyPI downloads itself),
-    # so a dummy wheel is fine for manifest rendering here.
+    # A dummy wheel can't yield a truthful wheel URL/sha; --no-wheel-url makes
+    # install.sh fall back to the PyPI version pin (uv verifies those itself).
     touch "$wheel"
+    manifest_flags=(--no-wheel-url)
 fi
 
 python3 "$repo/scripts/make_manifest.py" \
-    --version "$version" --wheel "$wheel" --out "$tmp" >/dev/null
+    --version "$version" --wheel "$wheel" --out "$tmp" \
+    ${manifest_flags[0]+"${manifest_flags[@]}"} >/dev/null
 
 echo "dev-install: simulating hosted installer for vastai $version (manifest in $tmp)"
 VASTAI_CLI_BASE_URL="file://$tmp" VASTAI_VERSION="$version" \

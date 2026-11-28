@@ -11,6 +11,8 @@ import sys
 import argparse
 from pathlib import Path
 
+from vastai.cli.util import get_role, is_client_view
+
 
 # ---------------------------------------------------------------------------
 # Tab-completion helpers
@@ -37,6 +39,53 @@ def complete_instance(prefix=None, action=None, parser=None, parsed_args=None):
 
 def complete_sshkeys(prefix=None, action=None, parser=None, parsed_args=None):
     return [str(m) for m in Path.home().joinpath('.ssh').glob('*.pub')]
+
+
+# ---------------------------------------------------------------------------
+# Two-stage (verb -> object) command-name completion
+#
+# Pure, unit-testable helpers that turn the flat "verb object" subparser names
+# into staged completion. The argcomplete adapter in cli/main.py calls them.
+# ---------------------------------------------------------------------------
+
+def build_command_maps(parser, role=None):
+    """Derive (verbs, verb_objs, singles) from a parser's subparser names, excluding hidden and (unless role='host') host-only commands."""
+    names = []
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, sp in action.choices.items():
+                if getattr(sp, 'hidden', False) or name != getattr(sp, 'command_name', name):
+                    continue
+                if is_client_view(role) and getattr(sp, 'host_only', False):
+                    continue
+                names.append(name)
+            break
+    verbs, verb_objs, singles = set(), {}, set()
+    for name in names:
+        verb, sep, obj = name.partition(" ")
+        if sep:
+            verbs.add(verb)
+            verb_objs.setdefault(verb, set()).add(obj)
+        else:
+            singles.add(verb)
+    return verbs, verb_objs, singles
+
+
+def two_stage_command_completions(comp_words, cword_prefix, verbs, verb_objs, singles):
+    """Stage command-name completion. Returns (candidates, merged): candidates is
+    the verb/object list, or None to delegate flag completion using merged."""
+    n = len(comp_words)
+    if n == 1:  # completing the verb / bare command
+        return sorted(c for c in (verbs | singles) if c.startswith(cword_prefix)), None
+    if n == 2 and comp_words[1] in verbs:  # completing the object for a verb
+        objs = verb_objs.get(comp_words[1], set())
+        return sorted(o for o in objs if o.startswith(cword_prefix)), None
+    # Past the command name: fuse "verb object" so the right subparser is found.
+    # Never fuse across a flag, mirroring apwrap.parse_args.
+    merged = comp_words
+    if n >= 3 and comp_words[1] in verbs and not comp_words[2].startswith("-"):
+        merged = [comp_words[0], comp_words[1] + " " + comp_words[2]] + list(comp_words[3:])
+    return None, merged
 
 
 def set_completers(instance_machine_fn=None, instance_fn=None):
@@ -101,6 +150,7 @@ COMMAND_GROUPS = {
     'vastai.cli.commands.metrics':      'Metrics',
     'vastai.cli.commands.storage':      'Storage volumes',
     'vastai.cli.commands.misc':         'Other',
+    'vastai.cli.commands.repl':         'Other',
     'vastai.cli.commands.update':       'Other',
 }
 
@@ -114,10 +164,61 @@ COMMAND_OVERRIDES = {
     'reports':       'Host machines',
 }
 
+# Host-only command classification (CLN-3582): display-only, hides host-only commands from --help/completion/hints for the client role; unclassified defaults to visible.
+
+# Modules where every command is host-only.
+HOST_ONLY_MODULES = {
+    'vastai.cli.commands.machines',
+    'vastai.cli.commands.metrics',
+}
+
+# Individual host-only commands in modules that are mostly client-facing (same shape as COMMAND_OVERRIDES above).
+HOST_ONLY_COMMANDS = {
+    'reports',                # misc.py: machine reports, not instance logs
+    'show earnings',          # billing.py: machine earning history
+    'list volume',
+    'list volumes',
+    'unlist volume',
+}
+
+
+def is_host_only_command(name, module, explicit=None):
+    """Whether a command is hidden from the client CLI view: explicit host_only= kwarg > per-command override > per-module default > False (visible)."""
+    if explicit is not None:
+        return bool(explicit)
+    if name in HOST_ONLY_COMMANDS:
+        return True
+    return module in HOST_ONLY_MODULES
+
+
 GROUP_ORDER = [
     'Search', 'Instances', 'Host machines', 'Teams', 'Auth & keys',
     'Billing & account', 'Serverless', 'Metrics', 'Storage volumes', 'Other',
 ]
+
+# ---------------------------------------------------------------------------
+# Unreleased/feature-flagged commands
+#
+# Hidden from --help and tab completion regardless of anything else — a
+# discoverability gate, not an access gate: the command still runs if typed
+# directly, so internal testing keeps working. Remove an entry once the
+# feature is ready to announce.
+# ---------------------------------------------------------------------------
+
+HIDDEN_COMMANDS = {
+    'repl',                    # interactive shell: internal testing before announcing
+}
+
+
+def is_hidden_command(name, explicit=None):
+    """Whether a registered command should be hidden from --help/completion.
+
+    Priority: explicit ``hidden=`` kwarg on the decorator > ``HIDDEN_COMMANDS``.
+    Defaults to ``False`` (visible).
+    """
+    if explicit is not None:
+        return bool(explicit)
+    return name in HIDDEN_COMMANDS
 
 
 class GroupedArgumentParser(argparse.ArgumentParser):
@@ -156,10 +257,16 @@ class GroupedArgumentParser(argparse.ArgumentParser):
         return None
 
     def _add_grouped_commands(self, formatter, sub_action):
+        """Render grouped commands."""
+        role = get_role()
         grouped = {}
         for pseudo in sub_action._choices_actions:
             sp = sub_action.choices.get(pseudo.dest)
             if sp is None:
+                continue
+            if getattr(sp, 'hidden', False):
+                continue
+            if is_client_view(role) and getattr(sp, 'host_only', False):
                 continue
             label = COMMAND_OVERRIDES.get(pseudo.dest)
             if label is None:
@@ -229,6 +336,7 @@ class apwrap(object):
         if self.subparsers_ is None:
             kw["metavar"] = "command"
             kw["help"] = "command to run. one of:"
+            kw["dest"] = "command"  # the name as typed, so a command can tell when its alias was used
             self.subparsers_ = self.parser.add_subparsers(*a, **kw)
         return self.subparsers_
 
@@ -242,7 +350,7 @@ class apwrap(object):
             name = verb
         return name
 
-    def command(self, *arguments, aliases=(), help=None, **kwargs):
+    def command(self, *arguments, aliases=(), help=None, hidden=None, host_only=None, **kwargs):
         help_ = help
         if not self.added_help_cmd:
             self.added_help_cmd = True
@@ -263,6 +371,9 @@ class apwrap(object):
                 kwargs["formatter_class"] = MyWideHelpFormatter
 
             sp = self.subparsers().add_parser(name, aliases=aliases_transformed, help=help_, **kwargs)
+            sp.hidden = is_hidden_command(name, explicit=hidden)
+            sp.host_only = is_host_only_command(name, func.__module__, explicit=host_only)
+            sp.command_name = name
 
             # TODO: Sometimes the parser.command has a help parameter. Ideally
             # I'd extract this during the sdk phase but for the life of me

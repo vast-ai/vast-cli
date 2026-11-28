@@ -59,11 +59,15 @@ def update(args):
         target = args.target_version or manifest["latest"]
         current = VERSION
         if target == current:
-            print(f"vastai {current} is already installed.")
+            latest = manifest["latest"]
+            if args.target_version:
+                print(f"vastai {current} is already installed (latest available: {latest}).")
+            else:
+                print(f"vastai {current} is up to date (latest: {latest}).")
             return 0
         print(f"Updating vastai {current} -> {target} ...")
         perform_update(target, manifest)
-        print(f"Done. vastai is now {target} (roll back with `vastai update --version {current}`).")
+        print(f"Done. vastai is now {target}.")
         return 0
 
     except UpdateError as e:

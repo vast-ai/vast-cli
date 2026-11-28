@@ -1,7 +1,13 @@
 """Tests for vastai/cli/parser.py — apwrap, command registration, parse_args."""
 
+import argparse
+
 import pytest
-from vastai.cli.parser import apwrap, argument, hidden_aliases, MyWideHelpFormatter
+from vastai.cli.parser import (
+    apwrap, argument, hidden_aliases, MyWideHelpFormatter,
+    build_command_maps, two_stage_command_completions,
+    is_hidden_command, is_host_only_command,
+)
 
 
 class TestArgument:
@@ -137,8 +143,6 @@ class TestCliParserReadOnlyCommands:
         ["show", "scheduled-jobs"],
         ["show", "endpoints"],
         ["show", "volumes"],
-        ["show", "clusters"],
-        ["show", "overlays"],
         ["show", "connections"],
         ["show", "workergroups"],
         ["tfa", "status"],
@@ -148,3 +152,329 @@ class TestCliParserReadOnlyCommands:
     def test_parse_readonly_command(self, cli_parser, argv):
         args = cli_parser.parse_args(argv)
         assert callable(args.func)
+
+
+def _completion_parser():
+    p = apwrap()
+
+    @p.command(argument("--quiet", action="store_true"), help="show instances")
+    def show__instances(args):
+        pass
+
+    @p.command(help="show env vars")
+    def show__env_vars(args):
+        pass
+
+    @p.command(help="create an instance")
+    def create__instance(args):
+        pass
+
+    @p.command(argument("--check", action="store_true"), help="self update")
+    def update(args):
+        pass
+
+    return p
+
+
+def _completion_parser_with_host_cmd():
+    p = _completion_parser()
+
+    @p.command(help="show host machines", host_only=True)
+    def show__machines(args):
+        pass
+
+    return p
+
+
+class TestBuildCommandMaps:
+    def test_splits_verbs_objects_and_singles(self):
+        verbs, verb_objs, singles = build_command_maps(_completion_parser().parser)
+        assert {"show", "create"} <= verbs
+        assert verb_objs["show"] == {"instances", "env-vars"}
+        assert verb_objs["create"] == {"instance"}
+        # bare command + the auto-registered "help" land in singles, not verbs
+        assert "update" in singles and "update" not in verbs
+
+    def test_hidden_command_excluded_from_completion(self):
+        p = _completion_parser()
+
+        @p.command(help="an unreleased thing", hidden=True)
+        def show__unreleased(args):
+            pass
+
+        _, verb_objs, _ = build_command_maps(p.parser)
+        assert verb_objs["show"] == {"instances", "env-vars"}
+
+    def test_no_role_defaults_to_client_completions(self):
+        # Client is the default: an unset role (no role= passed) hides host-only commands too.
+        _, verb_objs, _ = build_command_maps(_completion_parser_with_host_cmd().parser)
+        assert verb_objs["show"] == {"instances", "env-vars"}
+
+    def test_host_role_completes_host_commands(self):
+        _, verb_objs, _ = build_command_maps(
+            _completion_parser_with_host_cmd().parser, role="host"
+        )
+        assert verb_objs["show"] == {"instances", "env-vars", "machines"}
+
+    def test_client_role_hides_host_commands_from_completion(self):
+        _, verb_objs, _ = build_command_maps(
+            _completion_parser_with_host_cmd().parser, role="client"
+        )
+        assert verb_objs["show"] == {"instances", "env-vars"}
+
+
+class TestIsHiddenCommand:
+    """Unit tests for the unreleased/feature-flagged command gate."""
+
+    def test_explicit_true_wins(self):
+        assert is_hidden_command("show instances", explicit=True) is True
+
+    def test_explicit_false_wins_over_registry(self):
+        assert is_hidden_command("repl", explicit=False) is False
+
+    def test_known_unreleased_command_is_hidden(self):
+        assert is_hidden_command("repl") is True
+
+    def test_unregistered_command_defaults_to_visible(self):
+        assert is_hidden_command("show instances") is False
+
+
+class TestCommandDecoratorHidden:
+    def test_hidden_kwarg_is_stored_on_the_subparser(self):
+        p = apwrap()
+
+        @p.command(help="an unreleased thing", hidden=True)
+        def do__unreleased(args):
+            pass
+
+        assert do__unreleased.mysignature.hidden is True
+
+    def test_default_is_not_hidden(self):
+        p = apwrap()
+
+        @p.command(help="a normal thing")
+        def show__thing(args):
+            pass
+
+        assert show__thing.mysignature.hidden is False
+
+    def test_hidden_command_excluded_from_grouped_help(self):
+        p = apwrap(epilog="epilogue text")
+
+        @p.command(help="show instances")
+        def show__instances(args):
+            pass
+
+        @p.command(help="an unreleased thing", hidden=True)
+        def show__unreleased(args):
+            pass
+
+        help_text = p.parser.format_help()
+        assert "show instances" in help_text
+        assert "show unreleased" not in help_text
+
+
+class TestFullCliHiddenCommands:
+    """Sanity check against the real, fully-populated CLI parser."""
+
+    @pytest.mark.parametrize("argv", [
+        ["search", "network-volumes"],
+        ["create", "network-volume", "1"],
+        ["show", "network-disks"],
+        ["add", "network-disk", "1", "/mnt/data"],
+        ["show", "clusters"],
+        ["create", "cluster", "10.0.0.0/24", "1"],
+        ["show", "overlays"],
+        ["join", "overlay", "net", "1"],
+    ])
+    def test_removed_network_volume_and_cluster_commands_do_not_parse(self, cli_parser, argv):
+        with pytest.raises(SystemExit):
+            cli_parser.parse_args(argv)
+
+    def test_update_is_visible_in_help(self, cli_parser):
+        help_text = cli_parser.parser.format_help()
+        assert "Update the CLI to the latest version" in help_text
+
+    def test_uninstall_is_hidden_from_help(self, cli_parser):
+        help_text = cli_parser.parser.format_help()
+        assert "uninstall" not in help_text
+
+    def test_update_and_uninstall_still_parse_directly(self, cli_parser):
+        assert callable(cli_parser.parse_args(["update", "--check"]).func)
+        assert callable(cli_parser.parse_args(["uninstall", "--yes"]).func)
+
+
+class TestTwoStageCompletions:
+    def setup_method(self):
+        self.maps = build_command_maps(_completion_parser().parser)
+
+    def _complete(self, comp_words, prefix):
+        return two_stage_command_completions(comp_words, prefix, *self.maps)
+
+    def test_first_word_offers_verbs_and_singles(self):
+        cands, merged = self._complete(["vastai"], "")
+        assert merged is None
+        assert {"show", "create", "update"} <= set(cands)
+
+    def test_first_word_narrows_by_prefix(self):
+        cands, _ = self._complete(["vastai"], "sh")
+        assert cands == ["show"]
+
+    def test_object_stage_lists_only_that_verbs_objects(self):
+        cands, merged = self._complete(["vastai", "show"], "")
+        assert merged is None
+        assert cands == ["env-vars", "instances"]  # sorted, no "create" leakage
+
+    def test_object_stage_has_no_escaped_space(self):
+        cands, _ = self._complete(["vastai", "show"], "")
+        assert all(" " not in c and "\\" not in c for c in cands)
+
+    def test_object_stage_narrows_by_prefix(self):
+        cands, _ = self._complete(["vastai", "show"], "env")
+        assert cands == ["env-vars"]
+
+    def test_bare_command_delegates_not_object_stage(self):
+        # "update" is a single command, not a verb -> delegate (no object list)
+        cands, merged = self._complete(["vastai", "update"], "--")
+        assert cands is None
+        assert merged == ["vastai", "update"]
+
+    def test_flag_stage_fuses_verb_object_into_one_token(self):
+        cands, merged = self._complete(["vastai", "show", "instances"], "--")
+        assert cands is None
+        assert merged == ["vastai", "show instances"]
+
+    def test_flag_stage_never_fuses_across_a_flag(self):
+        cands, merged = self._complete(["vastai", "show", "--help"], "")
+        assert cands is None
+        assert merged == ["vastai", "show", "--help"]  # unchanged
+
+
+class TestIsHostOnlyCommand:
+    """Unit tests for the host-only/not classification (CLN-3582)."""
+
+    def test_explicit_true_wins_over_everything(self):
+        assert is_host_only_command(
+            "search offers", "vastai.cli.commands.machines", explicit=True
+        ) is True
+
+    def test_explicit_false_wins_over_everything(self):
+        assert is_host_only_command(
+            "show earnings", "vastai.cli.commands.machines", explicit=False
+        ) is False
+
+    def test_command_override_wins_over_module_default(self):
+        # 'reports' is flagged host-only despite misc.py being client-facing.
+        assert is_host_only_command("reports", "vastai.cli.commands.misc") is True
+
+    def test_falls_back_to_module_default(self):
+        assert is_host_only_command(
+            "show instances", "vastai.cli.commands.instances"
+        ) is False
+        assert is_host_only_command(
+            "show machines", "vastai.cli.commands.machines"
+        ) is True
+
+    def test_unmapped_module_and_command_defaults_to_visible(self):
+        # No raise, no "unresolved" state: an unmapped module/command is simply not host-only.
+        assert is_host_only_command("do stuff", "some.made.up.module") is False
+
+
+class TestCommandDecoratorHostOnly:
+    def test_unmapped_module_defaults_to_not_host_only(self):
+        # This test file's module isn't in HOST_ONLY_MODULES — the command is simply visible.
+        p = apwrap()
+
+        @p.command(help="show items")
+        def show__items(args):
+            pass
+
+        assert show__items.mysignature.host_only is False
+
+    def test_explicit_host_only_kwarg_is_honored(self):
+        p = apwrap()
+
+        @p.command(help="a host-only test command", host_only=True)
+        def do__hostthing(args):
+            pass
+
+        assert do__hostthing.mysignature.host_only is True
+
+    def test_host_only_help_text_is_not_auto_prefixed(self):
+        # No auto-generated [Host] marker — commands that want one write it themselves.
+        p = apwrap()
+
+        @p.command(help="do a host thing", host_only=True)
+        def do__hostthing(args):
+            pass
+
+        choices_actions = p.subparsers()._choices_actions
+        rendered = next(c.help for c in choices_actions if c.dest == "do hostthing")
+        assert rendered == "do a host thing"
+
+    def test_non_host_only_help_text_is_unchanged(self):
+        p = apwrap()
+
+        @p.command(help="a client thing", host_only=False)
+        def show__clientthing(args):
+            pass
+
+        choices_actions = p.subparsers()._choices_actions
+        rendered = {c.dest: c.help for c in choices_actions}
+        assert rendered["show clientthing"] == "a client thing"
+
+
+class TestFullCliHostOnlyCoverage:
+    """Sanity check against the real, fully-populated CLI parser."""
+
+    def _all_choices_actions(self, cli_parser):
+        for a in cli_parser.parser._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                return a
+        raise AssertionError("no subparsers action found")
+
+    def test_client_view_excludes_known_host_only_commands(self, cli_parser):
+        sub_action = self._all_choices_actions(cli_parser)
+        host_only = {
+            pseudo.dest
+            for pseudo in sub_action._choices_actions
+            if getattr(sub_action.choices.get(pseudo.dest), "host_only", False)
+        }
+        assert {"show machines", "list machine", "set min-bid"} <= host_only
+        assert "show instances" not in host_only
+
+
+class TestGroupedHelpRoleFiltering:
+    """--help output hides host-only commands for the client role (CLN-3582)."""
+
+    def _parser_with_host_and_client_cmds(self):
+        p = apwrap(epilog="epilogue text")
+
+        @p.command(help="show instances", host_only=False)
+        def show__instances(args):
+            pass
+
+        @p.command(help="show host machines", host_only=True)
+        def show__machines(args):
+            pass
+
+        return p
+
+    def test_unset_role_defaults_to_client_view(self, monkeypatch):
+        # Client is the default: an unset role hides host-only commands too, not just an explicit 'client'.
+        monkeypatch.setattr("vastai.cli.parser.get_role", lambda: None)
+        help_text = self._parser_with_host_and_client_cmds().parser.format_help()
+        assert "show instances" in help_text
+        assert "show machines" not in help_text
+
+    def test_host_role_shows_everything(self, monkeypatch):
+        monkeypatch.setattr("vastai.cli.parser.get_role", lambda: "host")
+        help_text = self._parser_with_host_and_client_cmds().parser.format_help()
+        assert "show instances" in help_text
+        assert "show machines" in help_text
+
+    def test_client_role_hides_host_commands(self, monkeypatch):
+        monkeypatch.setattr("vastai.cli.parser.get_role", lambda: "client")
+        help_text = self._parser_with_host_and_client_cmds().parser.format_help()
+        assert "show instances" in help_text
+        assert "show machines" not in help_text

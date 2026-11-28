@@ -41,7 +41,7 @@ import inspect
 import json
 import logging
 import os
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -452,6 +452,7 @@ def make_serverless_backend_and_handler():
                 log_actions=[],
                 max_sessions=effective_max,
                 unsecured=unsecured,
+                mtoken="worker-mtoken",
             )
             get_url.cache_clear()
         return backend, handler
@@ -521,9 +522,8 @@ def make_serverless_auth_payload():
 def make_serverless_signed_auth_payload(make_serverless_auth_payload):
     """Factory: auth payload with PKCS1-v1.5 signature matching Backend.__check_signature."""
 
-    def _signed(url: str, rsa_key) -> dict:
-        message = json.dumps({"url": url}, indent=4, sort_keys=True)
-        h = SHA256.new(message.encode())
+    def _signed(message: dict, rsa_key, url: str = "https://127.0.0.1:8080") -> dict:
+        h = SHA256.new(json.dumps(message, indent=4, sort_keys=True).encode())
         sig = pkcs1_15.new(rsa_key).sign(h)
         return make_serverless_auth_payload(
             url=url,
@@ -987,6 +987,26 @@ def make_sse_response():
 
 
 @pytest.fixture
+def serve_aiohttp():
+    """Factory: run a POST handler on a local aiohttp server; yields its base URL."""
+
+    @asynccontextmanager
+    async def _serve(handler, path="/"):
+        app = web.Application()
+        app.router.add_post(path, handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        try:
+            yield f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        finally:
+            await runner.cleanup()
+
+    return _serve
+
+
+@pytest.fixture
 def make_mock_http_response():
     """Factory: create mock aiohttp response for async with session.get/post.
 
@@ -1097,6 +1117,7 @@ def build_kwargs_defaults():
         "body": None,
         "method": "GET",
         "stream": False,
+        "allow_redirects": True,
     }
 
 
@@ -1363,7 +1384,7 @@ def make_serverless_bound_session(make_serverless_endpoint):
         session_id: str = "sid",
         lifetime: float = 60.0,
         expiration: str = "e",
-        url: str = "https://worker/u",
+        url: str = "https://1.2.3.7:8000",
         auth_data: dict | None = None,
         **kwargs,
     ) -> Session:
@@ -1432,7 +1453,7 @@ def make_route_response_mock():
     def _make(
         *,
         status: str = "WAITING",
-        url: str = "https://w/",
+        url: str = "https://1.2.3.10:8000",
         request_idx: int = 1,
         body: dict | None = None,
     ) -> MagicMock:
@@ -1491,7 +1512,7 @@ def make_session_mock():
     def _make(
         *,
         session_id: int = 1,
-        url: str | None = "https://worker/u",
+        url: str | None = "https://1.2.3.7:8000",
         auth_data: dict | None = None,
         open_: bool = True,
     ) -> MagicMock:
@@ -1571,7 +1592,7 @@ def make_client_session(make_mock_endpoint_for_session):
         session_id: str = "sess-1",
         lifetime: float = 60.0,
         expiration: str = "2099-01-01T00:00:00Z",
-        url: str = "https://worker.example/session",
+        url: str = "https://1.2.3.5:8000",
         auth_data: dict | None = None,
         **kwargs,
     ):
@@ -1619,7 +1640,7 @@ def make_session(make_delegate_endpoint):
         session_id="sess-123",
         lifetime=60.0,
         expiration="2026-12-31T00:00:00Z",
-        url="https://worker1.vast.ai",
+        url="https://1.2.3.13:8000",
         auth_data=None,
         on_close_route=None,
         on_close_payload=None,
@@ -1632,7 +1653,7 @@ def make_session(make_delegate_endpoint):
             )
         )
         if auth_data is None:
-            auth_data = {"url": "https://worker1.vast.ai", "signature": "abc"}
+            auth_data = {"url": "https://1.2.3.13:8000", "signature": "abc"}
         return Session(
             endpoint=ep,
             session_id=session_id,
@@ -1785,10 +1806,11 @@ def cli_parser():
     from vastai.cli.main import parser
     from vastai.cli.commands import (  # noqa: F401
         instances, offers, machines, teams, keys, endpoints,
-        billing, storage, clusters, auth, misc, deployments,
-        benchmarks,
+        billing, storage, auth, misc, deployments,
+        benchmarks, metrics,
         price_increase,
         update,
+        uninstall,
     )
     from vastai.cli.util import server_url_default, api_key_guard
     parser.add_argument("--url", help="Server REST API URL", default=server_url_default)
@@ -1937,11 +1959,11 @@ COMMAND_MODULES = [
     "vastai.cli.commands.endpoints",
     "vastai.cli.commands.storage",
     "vastai.cli.commands.teams",
-    "vastai.cli.commands.clusters",
     "vastai.cli.commands.misc",
     "vastai.cli.commands.deployments",
     "vastai.cli.commands.benchmarks",
     "vastai.cli.commands.price_increase",
+    "vastai.cli.commands.metrics",
 ]
 
 

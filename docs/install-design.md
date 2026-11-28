@@ -8,6 +8,11 @@ curl -fsSL https://vast.ai/install.sh | bash
 testing. This splits the audience (CLI users vs. SDK users); it does not
 replace pip.
 
+> **Visual reference:** a diagrammed walkthrough of the install stages, the
+> on-disk layout, and the `vastai` symlink resolution chain (rc → env.sh →
+> `~/.local/bin/vastai` → `$ROOT/bin/vastai` → `current/`):
+> https://claude.ai/code/artifact/b0a89d3d-1808-48dc-b7bc-1952aa136ed2
+
 ## 1. Goals
 
 - Install the CLI with **no system Python, pip, or sudo** required. Fresh VMs
@@ -33,57 +38,163 @@ The design splits the install into two layers:
   `manifest.json` is for `vastai update`; flat `manifest.env` is for
   `install.sh` (bare machines have no JSON parser).
 
+### Current flow (post-activation)
+
+```
+curl -fsSL https://vast.ai/install.sh | bash
+        │
+        ▼
+  install.sh ──fetch──► manifest.{json,env}      (stable script + per-release manifest:
+  (no versions,         latest ver · py 3.12 pin ·  script holds no version/URLs, so it's
+   no URLs)             per-platform uv + sha256)   written once and rarely touched)
+        │
+        ▼  glibc ≥2.31 / musl check → pinned uv → managed CPython 3.12 → vastai wheel
+           (unsupported platform / bad hash bails to pip before anything lands)
+        │
+        ▼
+  $XDG_DATA_HOME/vastai/            (~/.local/share/vastai, or $VASTAI_INSTALL_DIR)
+   ├── bin/vastai → ../current/bin/vastai   (fixed symlink, never retargeted)
+   ├── bin/uv                                ~/.local/bin/vastai → bin/vastai  (on PATH)
+   ├── current/                              (single active venv; update = build temp → verify → swap)
+   └── python/                               (uv-managed CPython 3.12, shared)
+
+  ~/.config/vastai/        vast_api_key, etc. — install writes vast_api_key only when
+                           given a key (§2 "API key"); uninstall leaves it alone
+  ~/.cache/vastai/         disposable (uv-pruned after each update)
+  ~/.local/state/vastai/   update_check.json (nudge throttle)
+        │
+        ▼
+  vastai update                  ──manifest──►  build temp venv → verify runs → atomic rename
+  (registered in main.py;        `--version X` pins or rolls back (same code path);
+   passive nudge enabled as      pip installs refused with the pip hint, never touched
+   a pre-command hook, §7)
+```
+
 ### Install bootstrap sequence
 
 1. Detect platform (os/arch, musl).
 2. Fetch manifest over TLS.
 3. Verify sha256 **before** anything lands in `$ROOT`.
 4. Install + symlink: pinned `uv` provisions managed CPython 3.12 and installs
-   the published PyPI wheel into an isolated venv. **System Python is never
-   used, even if present.**
+   the release wheel — fetched from the same GitHub Release as the manifest
+   and verified against its sha256, so a just-published release is installable
+   immediately (no PyPI index propagation window) — into an isolated venv.
+   **System Python is never used, even if present.**
+
+### Install output at a terminal
+
+The bootstrap tools are chatty — a 33 MB CPython download, then ~40 `+ pkg==ver`
+lines — and that scrolled the "Get started" block off the screen, which is the
+one thing a first-time installer needs to read. So at a TTY the install renders
+as a fixed two-line region on stderr: a step bar plus a single live log line
+that tails whatever `uv` is doing (`Downloading cpython-… (32.6MiB)`, then
+package names). The region is erased when the install finishes, leaving ~9
+lines total, ending with the next steps.
+
+- A background ticker animates the spinner; steps and tool output reach it
+  through state files under the temp workdir, so a step change repaints
+  immediately and the two writers can never split a frame.
+- Tool output is tailed through `tee`, with the full copy replayed if that step
+  fails — a wrapped command's own diagnostics are the real error, so they must
+  outlive the region.
+- No TTY (CI, pipes) → plain step lines and tool output straight through, as
+  before; `VASTAI_PROGRESS=0|1` forces either mode. Ctrl-C is trapped so the
+  region is erased and the cursor restored on the way out.
 
 ### Fail-closed guarantees
 
 - Whole script wrapped in `main()`, invoked on the **last line** — a truncated
   download executes nothing.
 - TLS-only downloads; uv tarball sha256 verified against the manifest before
-  unpacking. (Wheel integrity is delegated to uv: TLS + PyPI hashes.)
+  unpacking. The wheel is hash-pinned too: uv verifies the manifest's sha256
+  via the `#sha256=` URL fragment. (Version-pinned installs fall back to the
+  PyPI pin: uv's TLS + index hashes.)
 - Runs as root without complaint (no shared prefix — everything lands in the
-  invoking user's `$HOME/.vastai`), since fresh VMs/containers are commonly root.
-- Unsupported platform or bad hash → exits cleanly pointing at pip.
-- PATH/completion edits only with consent at a real TTY; skippable via
-  `--no-modify-path`.
+  invoking user's `$HOME/.local/share/vastai`), since fresh VMs/containers are
+  commonly root.
+- Unsupported platform, **glibc older than the floor** (2.31 — Ubuntu 20.04+/
+  Debian 11+), or bad hash → exits cleanly pointing at pip, before anything
+  lands in `$ROOT`.
+- PATH/completion edits default-on at a real TTY (no prompt, like uv/rustup);
+  skippable via `--no-modify-path`, never written non-interactively.
+- pip coexistence: pip stays the channel for the Python SDK, and its package
+  ships a `vastai` script too — the `vastai` *command* belongs to the managed
+  install. The rc gets one constant line sourcing `<data-root>/env.sh` (the
+  rustup/uv pattern), which prepends `~/.local/bin` unless already first — so
+  precedence is asserted at every shell startup and a later pip install is
+  out-ranked without any re-run. rc files are append-only, never rewritten;
+  the coexistence warning prints only when the rc line couldn't be written
+  (non-interactive, `--no-modify-path`, unknown shell).
+
+### API key
+
+`curl … | bash && vastai set api-key KEY` can fail on a fresh machine (the rc line only reaches
+future shells), so the installer saves the key itself, to the file `vastai set api-key` writes.
+It takes the key as an argument (`bash -s -- KEY` or `--api-key KEY`), as `VASTAI_API_KEY`, or at a
+hidden prompt after a successful install at a real TTY (skipped with `--no-prompt`, or when a key
+is already configured).
+
+- Only 64-hex keys are accepted, checked before anything downloads, and the key is never echoed.
+- Written owner-only through a per-run temp file renamed into place.
+- `VASTAI_API_KEY`, not the CLI's `VAST_API_KEY`: an exported `VAST_API_KEY` is ambient config.
+- An argument sits in `ps` and shell history, like `vastai set api-key KEY`; the prompt avoids both.
+- With no key, `vastai set api-key` prompts the same way at a TTY and fails immediately otherwise.
 
 ## 3. On-disk layout
 
-Everything lives under `~/.vastai` (`VASTAI_INSTALL_DIR` overrides):
+Layout follows the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/)
+instead of a single ad hoc dotfolder. Four roots, each independently
+overridable by the standard `XDG_*` variable, plus `VASTAI_INSTALL_DIR` as a
+dedicated override for the program root (also the sandboxing knob the
+hermetic tests use):
+
+| Purpose | Default | Override |
+|---|---|---|
+| Program (venv, bootstrap engine, managed CPython) | `~/.local/share/vastai` | `VASTAI_INSTALL_DIR`, else `$XDG_DATA_HOME` |
+| Config (e.g. `vast_api_key`) | `~/.config/vastai` | `$XDG_CONFIG_HOME` |
+| Cache (disposable, regenerable) | `~/.cache/vastai` | `$XDG_CACHE_HOME` |
+| State (update-check throttle) | `~/.local/state/vastai` | `$XDG_STATE_HOME` |
+| Binary symlink | `~/.local/bin/vastai` | (fixed — always here, matches every other XDG-aware CLI) |
 
 ```
-~/.vastai/
+~/.local/share/vastai/            ($XDG_DATA_HOME/vastai, or $VASTAI_INSTALL_DIR)
 ├── bin/
-│   ├── vastai   → ../env/bin/vastai   (fixed symlink; target never changes)
-│   └── uv                              (pinned bootstrap engine, internal)
-├── env/                                (the single active venv — see §6)
-└── python/                             (uv-managed CPython 3.12, shared)
+│   ├── vastai   → ../current/bin/vastai   (fixed symlink; target never changes)
+│   └── uv                                  (pinned bootstrap engine, internal)
+├── current/                                (the single active venv — see §6)
+├── env.sh                                  (sourced by the rc line: PATH precedence + completion)
+└── python/                                 (uv-managed CPython 3.12, shared)
+
+~/.config/vastai/                 vast_api_key, etc. — written by install only when given a key
+~/.cache/vastai/                  disposable (e.g. a future download cache, §6)
+~/.local/state/vastai/            update_check.json (throttle timestamp)
 ```
 
 - The venv is built **relocatable** (`uv venv --relocatable`) so its
   entry-point shebangs don't hardcode the build path — that's what lets an
-  update build in a temp dir and rename `env/` into place (§6).
-- `bin/vastai` is a **fixed** symlink into `env/`; it is created once and never
-  retargeted (the `env/` path is constant). `~/.local/bin/vastai` →
-  `~/.vastai/bin/vastai` puts it on PATH.
-- Config lives in `~/.config/vastai` (e.g. `vast_api_key`) — **untouched** by
-  install/uninstall. Switching install methods keeps auth; uninstalling keeps
-  the key.
-- Throwaway state lives in `~/.cache/vastai` (update-check throttle).
-- Uninstall: `rm -rf ~/.vastai ~/.local/bin/vastai`.
+  update build in a temp dir and rename `current/` into place (§6).
+- `bin/vastai` is a **fixed** symlink into `current/`; it is created once and
+  never retargeted (the `current/` path is constant). `~/.local/bin/vastai` →
+  `<data-root>/bin/vastai` puts it on PATH.
+- Config lives in `~/.config/vastai` — **untouched** by install/uninstall.
+  Switching install methods keeps auth; uninstalling keeps the key.
+- Throwaway state (update-check throttle) lives in `~/.local/state/vastai`,
+  separate from the disposable-cache directory — it's a small persistent
+  marker, not something safe to evict on a whim the way a cache entry is.
+- Uninstall: `rm -rf "$XDG_DATA_HOME/vastai" ~/.local/bin/vastai` (default
+  `$XDG_DATA_HOME` is `~/.local/share`; use whatever `VASTAI_INSTALL_DIR`/
+  `XDG_DATA_HOME` you installed with, if overridden. Config, cache, and state
+  are left alone, same as before).
+
+This is a directory-naming change only — see §14 for why it does **not**
+reopen the single-active-install decision in §6: `current/` still names the
+one active venv, not a slot in a retained version tree.
 
 ### Detecting a managed install
 
 `vastai update` decides "do I own this install?" **structurally**, not from a
-marker file: a managed CLI runs from `~/.vastai/env` with a sibling
-`~/.vastai/bin/uv`. That's ground truth — `sys.prefix` can't drift or be
+marker file: a managed CLI runs from `<data-root>/current` with a sibling
+`<data-root>/bin/uv`. That's ground truth — `sys.prefix` can't drift or be
 hand-copied the way a receipt file could. **pip installs run from elsewhere,
 fail the check, and are never touched by the updater.** Either misdetection
 fails safe (a wrong "managed" hits "no bin/uv" and aborts cleanly; a wrong
@@ -129,26 +240,24 @@ retargeting, no retention/GC, no offline-instant-rollback guarantee.
 
 ### Behavior
 - **Single active install.** Update = build-new-then-swap, never mutate in
-  place destructively: build a fresh venv in a temp dir (`.env.new`) → verify →
-  atomically rename over `env/`. An interrupted update only ever dirties the
-  temp dir; the live `env/` is touched by two renames (~instant) and can never
-  be left half-written. **This is the one safety property worth preserving.**
+  place destructively: build a fresh venv in a temp dir (`.current.new`) →
+  verify → atomically rename over `current/`. An interrupted update only ever
+  dirties the temp dir; the live `current/` is touched by two renames
+  (~instant) and can never be left half-written. **This is the one safety
+  property worth preserving.**
 - `vastai update` — installs the manifest's latest.
 - `vastai update --version X` — installs/pins a specific version. **Downgrade
   and forward-pin are the identical code path**; rollback is just "don't forbid
   downgrades," reusing the same install-and-swap. There is no separate rollback
   machinery and no kept-on-disk previous version.
 - Verification mirrors the installer: confirm the new env runs and reports the
-  expected version before swapping; wheel integrity comes from uv (TLS + PyPI
-  hashes), the uv binary itself from the manifest sha256 at install time.
-
-### Why keep `--version` rollback at all
-We release **daily**, so bad releases ship fairly often. Without a `--version`
-escape hatch a user who pulls a broken daily can only "uninstall, reinstall, and
-hope latest is fixed" — useless mid-incident. `--version` lets them pin to
-yesterday's known-good. It is cheap insurance *because* we release daily, and it
-costs nothing extra on top of single-version (the mechanism already exists for
-pinning).
+  expected version before swapping. Latest installs the manifest's hash-pinned
+  release wheel; `--version` pins use the PyPI pin (uv: TLS + index hashes).
+  The uv binary itself comes from the manifest sha256 at install time.
+- After a successful swap, best-effort `uv cache prune`: envs are hardlinked
+  out of uv's user-global cache, which otherwise accumulates every version's
+  wheels forever. Prune, never clean — the cache is shared with any other uv
+  on the machine — and a prune failure never fails the completed update.
 
 ### Same-method discipline
 pip installs (which fail the managed-install check) get the correct
@@ -163,14 +272,14 @@ Not built in v1.
 
 ## 7. Passive update nudge
 
-> **Status: implemented but disabled.** The call is commented out in
-> `main.py` — updates are manual via `vastai update` for now. Re-enable the
-> two lines when we want the per-command check (the logic and tests below all
-> exist and pass).
+> **Status: enabled.** `notify_update(args)` runs as a pre-command hook in
+> `main.py`, before the command's own output, so it's never buried underneath
+> it. Opt out with `VASTAI_NO_UPDATE_CHECK=1` (also off under
+> `--raw`/`CI`/non-TTY).
 
-- After commands: at most **one manifest GET and one stderr line per 24h**, hard
-  1s timeout, every failure silent with 24h backoff (offline machines pay ≤1s
-  once/day).
+- Before commands: at most **one manifest GET and one stderr line per week**, hard
+  1s timeout, every failure silent with weekly backoff (offline machines pay ≤1s
+  once/week).
 - Suppressed under `--raw`, `CI`, non-TTY, or `VASTAI_NO_UPDATE_CHECK=1`.
 - **No telemetry** — the check is a GET of a static file.
 - The nudge only ever *suggests*; there is no minimum-version gate and no
@@ -212,11 +321,20 @@ is.
 ## 10. Env knobs
 
 - `VASTAI_VERSION` — pin version (also the rollback/downgrade mechanism).
-- `VASTAI_INSTALL_DIR` — override `~/.vastai`.
+- `VASTAI_INSTALL_DIR` — override the program root (default `$XDG_DATA_HOME/vastai`,
+  i.e. `~/.local/share/vastai`).
+- `XDG_DATA_HOME` / `XDG_CONFIG_HOME` / `XDG_CACHE_HOME` / `XDG_STATE_HOME` —
+  standard XDG overrides for the program/config/cache/state roots (§3).
 - `VASTAI_CLI_BASE_URL` — manifest origin (dev/release verification).
 - `VASTAI_PIP_SPEC` — dev/CI: install from a local wheel path/URL.
+- `VASTAI_GLIBC_FLOOR` — override the minimum-glibc gate (default 2.31).
+- `VASTAI_PROGRESS=0|1` — force the progress bar off/on (default: on at a TTY, §2).
 - `VASTAI_NO_UPDATE_CHECK=1` — suppress the nudge.
 - `--no-modify-path` — skip PATH/completion edits.
+- `VASTAI_API_KEY=KEY` / `--api-key KEY` / a bare `KEY` argument — save this
+  API key (§2 "API key").
+- `VASTAI_NO_PROMPT=1` / `--no-prompt` — never ask for an API key (scripted
+  runs that still have a TTY, e.g. under `expect` or `docker run -it`).
 
 *Future ergonomic win:* consolidate the CI/ephemeral story into one documented
 switch (uv does this with `UV_UNMANAGED_INSTALL`: custom path + no profile mods
@@ -229,9 +347,11 @@ is what CI users will reach for by analogy to uv.
 wheel. Pins the `uv` version and embeds per-platform sha256 fetched from uv's
 release assets — no floating tags anywhere in the supply chain. `install.type`
 is the seam that lets a frozen binary replace the wheel later with zero
-user-facing change; a future `wheel_url` field would let the CLI ship faster
-than the PyPI `vastai` package (attach the wheel to the Release, point installs
-there) — not enabled yet, one pipeline at a time.
+user-facing change. `wheel_url` points installs of `latest` at the wheel on
+the same Release — drafted, fully populated, then published, so a manifest
+can never advertise a version installers can't fetch. `--no-wheel-url` omits
+the field (dev manifests from a placeholder wheel); consumers fall back to
+the PyPI version pin, as do `--version` pins and pre-`wheel_url` releases.
 
 ## 12. Rollout (dark launch)
 
@@ -258,8 +378,8 @@ until launch.
 ## 13. Release runbook
 
 A release is triggered by pushing a `vX.Y.Z` tag — `python-publish.yml` then
-publishes to PyPI and attaches the installer assets via `publish_release.py
---ci`. The manual equivalent, for reference / break-glass (~10 min):
+publishes to PyPI and attaches the installer assets via `publish_release.py`.
+The manual equivalent, for reference / break-glass (~10 min):
 
 ```bash
 git tag v1.0.14 && git push origin v1.0.14         # existing CI publishes to PyPI
@@ -276,7 +396,7 @@ gh release upload v1.0.14 --clobber \
 # verify the real user path before walking away
 VASTAI_CLI_BASE_URL=https://github.com/vast-ai/vast-cli/releases/latest/download \
     bash scripts/install.sh
-~/.vastai/bin/vastai --version
+~/.local/share/vastai/bin/vastai --version
 ```
 
 Rules the automation must enforce (a human must remember for now):
@@ -286,38 +406,23 @@ Rules the automation must enforce (a human must remember for now):
 - **Upload `install.sh` from the tagged commit**, not a dirty working tree.
 - Once redirects are live, **the asset upload *is* the deploy** — verify immediately.
 
-### `scripts/publish_release.py` (one orchestrator, human + CI)
+### `scripts/publish_release.py` (CI-only orchestrator)
 
-The four rules above are exactly the things a human forgets, so the runbook
-collapses into a single script — **one orchestrator both a human and CI invoke**,
-so the dangerous steps have one implementation, not a local copy plus a
-divergent YAML copy.
-
-```bash
-scripts/publish_release.py 1.0.14            # local: tag → wait for PyPI → manifest → gh release → verify
-scripts/publish_release.py 1.0.14 --ci       # CI: hash dist/*.whl → manifest → attach (tag/poll skipped)
-scripts/publish_release.py 1.0.14 --dry-run  # print every action, touch nothing
-```
+The four rules above are exactly the things a human forgets, so CI owns them:
+the script runs only in `python-publish.yml`, right after `poetry publish
+--build`, hashing the exact bytes in `dist/` that PyPI serves. It wraps the
+existing `make_manifest.py` (no duplicated logic), creates the Release as a
+draft, uploads all assets, then flips it live; re-runs use `gh release upload
+--clobber`. The workflow step is `python scripts/publish_release.py
+"${GITHUB_REF_NAME#v}"`; `--dry-run` prints every action and touches nothing.
 
 The version is always explicit (it's the tag the deployer chose). Computing the
 next version from the latest tag (`major|minor|patch`) is deliberately left out
 for now — pick the version when you tag.
 
-It wraps the existing `make_manifest.py` (no duplicated logic) and differs only
-by context:
-
-| | Local (manual window) | CI (`--ci`, on tag push) |
-|---|---|---|
-| Tag | script pushes it | already pushed (the trigger) |
-| Wheel to hash | `pip download` from PyPI after publish — **polls** until available | `dist/*.whl` from `poetry publish --build` — the exact published bytes, no wait |
-| `gh` auth | developer creds | `GITHUB_TOKEN` |
-
-Guardrails (because it triggers irreversible, outward actions): refuse on a
-dirty tree / wrong branch; refuse if the tag already exists (re-runs use
-`gh release upload --clobber`); confirm before the tag push and
-`gh release create` unless `--yes`/`--ci`; baked-in post-upload verification
-(install via the Release URL → `vastai --version`). PR 2's workflow step then
-reduces to `python scripts/publish_release.py "${GITHUB_REF_NAME#v}" --ci`.
+A local mode (tag → poll PyPI → attach → verify) existed while CI was being
+proven and was removed once tag-push releases were the only path used; the
+manual runbook above is the break-glass fallback.
 
 (Named `publish_release.py`, not `publish_update.py`: it publishes a *release* —
 `install.sh` + both manifests as Release assets — not "an update.")
@@ -326,8 +431,18 @@ reduces to `python scripts/publish_release.py "${GITHUB_REF_NAME#v}" --ci`.
 
 - Canonical URL `https://vast.ai/install.sh`; hosting via `vast_landing` 307
   redirects → GitHub Release assets.
-- Program in `~/.vastai`, config in `~/.config/vastai`, throwaway state in
-  `~/.cache/vastai`.
+- **Layout follows the XDG Base Directory Specification (CLN ticket, this
+  PR):** program in `~/.local/share/vastai` (`current/` the single active
+  venv), config in `~/.config/vastai`, cache in `~/.cache/vastai`, update-check
+  state in `~/.local/state/vastai`, binary symlinked at `~/.local/bin/vastai`
+  — each root independently overridable via the standard `XDG_*` variable
+  (§3, §10). This was a pure directory-naming migration off the original
+  single `~/.vastai` dotfolder: it deliberately does **not** revisit the
+  single-active-install decision below — `current/` is still one active venv,
+  not a slot in a version tree. Config/cache placement was already
+  XDG-correct before this change (via the `xdg` package); state is the only
+  new root, split out of cache because a throttle timestamp is small,
+  persistent, and not safe to treat as disposable the way a download cache is.
 - Managed runtime pinned to CPython 3.12 (independent of the wheel's `>=3.10`
   for pip users); bumps roll out as manifest changes.
 - Bootstrap engine: pinned `uv` behind the manifest seam — replaceable without
@@ -342,6 +457,20 @@ reduces to `python scripts/publish_release.py "${GITHUB_REF_NAME#v}" --ci`.
   are explicit later-phase options.
 - No guard against downgrading below the first update-capable release —
   deliberate: low-probability, low-severity; recovery is a reinstall.
-- Release orchestration is one script (`scripts/publish_release.py`, §13) shared
-  by humans and CI — not a local helper plus a separate CI YAML copy. Lands in
-  PR 2 to keep PR 1 a no-op.
+- Release orchestration is one script (`scripts/publish_release.py`, §13) run
+  by CI on tag push — not orchestration logic spread across YAML. Its former
+  local mode was removed once tag-push releases proved out; break-glass is the
+  manual runbook.
+- **Platform support floor: glibc ≥ 2.31** (Ubuntu 20.04+/Debian 11+). Older
+  systems (18.04 = 2.27, CentOS 7 = 2.17) lack wheels for some deps under the
+  pinned CPython, so `install.sh` detects glibc and bails cleanly to pip rather
+  than failing mid-build. Override with `VASTAI_GLIBC_FLOOR` (also a test seam).
+- **musl/Alpine is supported, and that constrains deps.** musl detection keys off
+  the `ld-musl-*` loader, not `ldd --version` (musl's `ldd` exits non-zero, which
+  `set -o pipefail` turned into a silent mis-detect → glibc uv on musl). Support
+  is real only because every native dep ships musllinux wheels — which is why
+  `psutil` is pinned `~=7.0` (6.x had no musl wheels). New native deps must have
+  musl wheels or alpine breaks; the `installer-ci` OS matrix (incl. `alpine:latest`)
+  gates this, triggered on `pyproject.toml` changes.
+- **The installer saves the API key** (argument, `VASTAI_API_KEY` or a TTY prompt; §2 "API key"),
+  so one copyable command installs and authenticates with no PATH assumption.

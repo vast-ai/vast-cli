@@ -11,7 +11,8 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiohttp import ClientTimeout, web
+import aiohttp
+from aiohttp import ClientTimeout, FormData, web
 
 from vastai.serverless.server.lib.data_types import (
     JsonDataException,
@@ -23,6 +24,27 @@ pytestmark = pytest.mark.usefixtures("clear_get_url_cache")
 # ---------------------------------------------------------------------------
 # Session: health
 # ---------------------------------------------------------------------------
+
+
+async def _received(serve, fields):
+    """The form built from `fields` as a real server receives it: (name, filename,
+    content_type, value) per part."""
+    from vastai.serverless.server.lib.backend import Backend
+
+    got = {}
+
+    async def handler(request):
+        got["parts"] = [
+            (name, getattr(v, "filename", None), getattr(v, "content_type", None),
+             v.file.read() if hasattr(v, "file") else v)
+            for name, v in (await request.post()).items()
+        ]
+        return web.Response(text="ok")
+
+    async with serve(handler) as url, aiohttp.ClientSession() as session:
+        async with session.post(url + "/", data=Backend._Backend__build_form_data(fields)) as resp:
+            assert resp.status == 200
+    return got
 
 
 class TestBackendSessionHealth:
@@ -438,23 +460,24 @@ class TestBackendSessionCreate:
         ],
     )
     @pytest.mark.asyncio
-    async def test_session_create_null_or_missing_auth_data_raises_attribute_error(
+    async def test_session_create_null_or_missing_auth_data_returns_422(
         self, serverless_backend_and_handler_default, serverless_backend_testkit, body
     ) -> None:
-        """
-        Documents current behavior: ``auth_data`` must be a mapping; ``null`` or a missing
-        key yields ``None`` and ``auth_data.get`` raises (not a structured 4xx).
-        """
+        """``auth_data`` that is ``null`` or missing is rejected with 422."""
         backend, _ = serverless_backend_and_handler_default
         req = serverless_backend_testkit.json_request(body)
-        with pytest.raises(AttributeError):
-            await backend.session_create_handler(req)
+        resp = await backend.session_create_handler(req)
+        assert resp.status == 422
+        assert serverless_backend_testkit.response_json(resp) == {
+            "auth_data": "field missing"
+        }
+        assert backend.sessions == {}
 
     @pytest.mark.asyncio
-    async def test_session_create_null_payload_raises_attribute_error(
+    async def test_session_create_null_payload_returns_422(
         self, serverless_backend_and_handler_default, serverless_backend_testkit
     ) -> None:
-        """Documents current behavior when ``payload`` JSON is ``null``."""
+        """``payload`` that is ``null`` is rejected with 422."""
         backend, _ = serverless_backend_and_handler_default
         req = serverless_backend_testkit.json_request(
             {
@@ -462,8 +485,171 @@ class TestBackendSessionCreate:
                 "payload": None,
             },
         )
-        with pytest.raises(AttributeError):
-            await backend.session_create_handler(req)
+        resp = await backend.session_create_handler(req)
+        assert resp.status == 422
+        assert serverless_backend_testkit.response_json(resp) == {
+            "payload": "field missing"
+        }
+        assert backend.sessions == {}
+
+    @pytest.mark.parametrize(
+        "lifetime",
+        [
+            pytest.param(0, id="zero"),
+            pytest.param(-1, id="negative"),
+            pytest.param("60", id="string"),
+            pytest.param(True, id="bool"),
+            pytest.param(None, id="null"),
+            pytest.param(float("inf"), id="inf"),
+            pytest.param(float("nan"), id="nan"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_session_create_invalid_lifetime_returns_422(
+        self, serverless_backend_and_handler_default, serverless_backend_testkit, lifetime
+    ) -> None:
+        """Non-numeric, non-finite, and non-positive ``lifetime`` values are rejected."""
+        backend, _ = serverless_backend_and_handler_default
+        req = serverless_backend_testkit.json_request(
+            {
+                "auth_data": {"request_idx": 0, "reqnum": 1, "cost": 1.0},
+                "payload": {"lifetime": lifetime},
+            },
+        )
+        resp = await backend.session_create_handler(req)
+        assert resp.status == 422
+        assert backend.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_session_create_clamps_lifetime_to_max(
+        self, serverless_backend_and_handler_default, serverless_backend_testkit
+    ) -> None:
+        """A ``lifetime`` above ``MAX_SESSION_LIFETIME`` is clamped, not rejected."""
+        from vastai.serverless.server.lib.backend import MAX_SESSION_LIFETIME
+
+        backend, _ = serverless_backend_and_handler_default
+        fixed_id = "sess-clamped"
+        req = serverless_backend_testkit.json_request(
+            {
+                "auth_data": {"request_idx": 0, "reqnum": 1, "cost": 1.0},
+                "payload": {"lifetime": 999999999},
+            },
+        )
+        before = time.time()
+        with patch.object(backend, "generate_session_id", return_value=fixed_id):
+            resp = await backend.session_create_handler(req)
+        assert resp.status == 201
+        stored = backend.sessions[fixed_id]
+        assert stored.lifetime == MAX_SESSION_LIFETIME
+        assert stored.expiration == pytest.approx(
+            before + MAX_SESSION_LIFETIME, abs=2.0
+        )
+
+    @pytest.mark.asyncio
+    async def test_session_create_non_string_on_close_route_returns_422(
+        self, serverless_backend_and_handler_default, serverless_backend_testkit
+    ) -> None:
+        """``on_close_route`` must be a string when present."""
+        backend, _ = serverless_backend_and_handler_default
+        req = serverless_backend_testkit.json_request(
+            {
+                "auth_data": {"request_idx": 0, "reqnum": 1, "cost": 1.0},
+                "payload": {"on_close_route": {"url": "/x"}},
+            },
+        )
+        resp = await backend.session_create_handler(req)
+        assert resp.status == 422
+        assert backend.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_session_create_secured_valid_signature_returns_201(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """Secured mode accepts a bundle signed over this worker's own mtoken."""
+        key = make_serverless_test_rsa_key()
+        backend, _ = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        body = serverless_backend_testkit.signed_auth({"mtoken": backend.mtoken}, key)
+        body["auth_data"]["cost"] = 1.0
+        body["payload"] = {"lifetime": 30.0}
+        resp = await backend.session_create_handler(
+            serverless_backend_testkit.json_request(body)
+        )
+        assert resp.status == 201
+        session_id = serverless_backend_testkit.response_json(resp)["session_id"]
+        assert backend.sessions[session_id].auth_data == body["auth_data"]
+
+    @pytest.mark.asyncio
+    async def test_session_create_secured_forged_signature_returns_401(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """Secured mode rejects a bundle whose signature was not made by the autoscaler key."""
+        key = make_serverless_test_rsa_key()
+        attacker_key = make_serverless_test_rsa_key()
+        backend, _ = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        body = serverless_backend_testkit.signed_auth({"mtoken": backend.mtoken}, attacker_key)
+        body["payload"] = {"lifetime": 30.0}
+        resp = await backend.session_create_handler(
+            serverless_backend_testkit.json_request(body)
+        )
+        assert resp.status == 401
+        assert backend.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_session_create_secured_signature_for_other_worker_returns_401(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """A genuine bundle issued for a different worker does not open a session here."""
+        key = make_serverless_test_rsa_key()
+        backend, _ = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        body = serverless_backend_testkit.signed_auth({"mtoken": "other-worker-mtoken"}, key)
+        body["payload"] = {"lifetime": 30.0}
+        resp = await backend.session_create_handler(
+            serverless_backend_testkit.json_request(body)
+        )
+        assert resp.status == 401
+        assert backend.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_session_create_secured_url_signed_bundle_returns_401(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """A genuine pre-1.2.0 bundle signed over this worker's URL no longer opens a session."""
+        key = make_serverless_test_rsa_key()
+        backend, _ = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        body = serverless_backend_testkit.signed_auth(
+            {"url": backend.metrics.url}, key, url=backend.metrics.url
+        )
+        body["payload"] = {"lifetime": 30.0}
+        resp = await backend.session_create_handler(
+            serverless_backend_testkit.json_request(body)
+        )
+        assert resp.status == 401
+        assert backend.sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_session_create_secured_incomplete_auth_data_returns_422(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """Secured mode requires every ``AuthData`` field before checking the signature."""
+        key = make_serverless_test_rsa_key()
+        backend, _ = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        req = serverless_backend_testkit.json_request(
+            {
+                "auth_data": {"cost": 1, "request_idx": 0, "reqnum": 0},
+                "payload": {"lifetime": 30.0},
+            },
+        )
+        resp = await backend.session_create_handler(req)
+        assert resp.status == 422
+        out = serverless_backend_testkit.response_json(resp)
+        assert out["signature"] == "missing parameter"
+        assert out["url"] == "missing parameter"
+        assert backend.sessions == {}
 
     @pytest.mark.asyncio
     async def test_session_create_on_close_route_without_on_close_payload(
@@ -1084,6 +1270,112 @@ class TestBackendHandleRequest:
         assert mock_sess.post.await_args.kwargs["json"] == {"input": {}}
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("body,logged", [
+        ({"input": "hi", "ref_audio": "SECRET-VOICE-SAMPLE"}, "ref_audio"),
+        (["SECRET-VOICE-SAMPLE"], "list"),
+    ])
+    async def test_call_api_json_debug_log_carries_keys_not_values(
+        self, pyworker_backend, make_mock_model_response, caplog, body, logged
+    ) -> None:
+        """The JSON-path debug line logs payload keys, never values."""
+        import logging as _logging
+
+        backend = pyworker_backend
+        mock_sess = MagicMock()
+        mock_sess.post = AsyncMock(return_value=make_mock_model_response(body=b"{}"))
+        object.__setattr__(backend, "session", mock_sess)
+        payload = MagicMock()
+        payload.generate_payload_multipart.return_value = None
+        payload.generate_payload_json.return_value = body
+
+        with caplog.at_level(_logging.DEBUG):
+            await backend._Backend__call_api(
+                handler=MagicMock(endpoint="http://model/v1/audio/speech"),
+                payload=payload)
+
+        assert "SECRET-VOICE-SAMPLE" not in caplog.text
+        assert logged in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_call_api_posts_multipart_and_logs_only_field_names(
+        self, pyworker_backend, make_mock_model_response, caplog
+    ) -> None:
+        """A multipart payload is posted as a form, never via the JSON builder, and its
+        values stay out of the log."""
+        import logging as _logging
+
+        backend = pyworker_backend
+        mock_sess = MagicMock()
+        mock_sess.post = AsyncMock(return_value=make_mock_model_response(body=b"{}"))
+        object.__setattr__(backend, "session", mock_sess)
+        payload = MagicMock()
+        payload.generate_payload_multipart.return_value = {
+            "file": ("a.wav", b"RIFF-SECRET-AUDIO", "audio/wav"), "prompt": "SECRET-PROMPT"}
+        handler = MagicMock(endpoint="http://model/v1/audio/transcriptions")
+
+        with caplog.at_level(_logging.DEBUG):
+            await backend._Backend__call_api(handler=handler, payload=payload)
+
+        kwargs = mock_sess.post.await_args.kwargs
+        assert kwargs["url"] == handler.endpoint
+        assert isinstance(kwargs["data"], FormData) and "json" not in kwargs
+        payload.generate_payload_json.assert_not_called()
+        assert "SECRET" not in caplog.text
+        assert "'file'" in caplog.text and "'prompt'" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_build_form_data_shapes_file_parts_and_coerces_scalars(self, serve_aiohttp) -> None:
+        """A 3-tuple arrives as a file part, and a scalar as text."""
+        got = await _received(serve_aiohttp, {"file": ("a.wav", b"RIFF", "audio/wav"), "temperature": 0})
+        parts = {name: (fname, ctype, value) for name, fname, ctype, value in got["parts"]}
+        assert parts["file"] == ("a.wav", "audio/wav", b"RIFF")
+        assert parts["temperature"][2] == "0"
+
+    @pytest.mark.asyncio
+    async def test_build_form_data_repeats_list_fields(self, serve_aiohttp) -> None:
+        """A list value arrives as one part per item under the same name."""
+        got = await _received(serve_aiohttp, {
+            "image": [("a.png", b"A", "image/png"), ("b.png", b"B", "image/png")],
+            "url": ["http://x/1.png", "http://x/2.png"],
+        })
+        assert [p[0] for p in got["parts"]] == ["image", "image", "url", "url"]
+        assert [(p[1], p[3]) for p in got["parts"] if p[1]] == [("a.png", b"A"), ("b.png", b"B")]
+
+    @pytest.mark.asyncio
+    async def test_build_form_data_omits_none_and_encodes_json_and_bools(self, serve_aiohttp) -> None:
+        """None is omitted, dicts and nested lists arrive as JSON, bools as "true"/"false"."""
+        import json as _json
+
+        got = await _received(serve_aiohttp, {
+            "language": None,
+            "chunking_strategy": {"type": "server_vad"},
+            "nested": [["word", "segment"]],
+            "stream": True,
+            "echo": False,
+            "url": ["http://x/1.png", None],
+        })
+        parts = [(p[0], p[3]) for p in got["parts"]]
+        assert all(value != "None" for _name, value in parts)
+        assert _json.loads(dict(parts)["chunking_strategy"]) == {"type": "server_vad"}
+        assert _json.loads(dict(parts)["nested"]) == ["word", "segment"]
+        assert ("stream", "true") in parts and ("echo", "false") in parts
+        assert [v for n, v in parts if n == "url"] == ["http://x/1.png"]
+
+    def test_build_form_data_rejects_bare_bytes(self) -> None:
+        """Bare bytes are refused rather than guessed into a file part."""
+        from vastai.serverless.server.lib.backend import Backend
+
+        with pytest.raises(TypeError, match="file part"):
+            Backend._Backend__build_form_data({"file": b"RIFF"})
+
+    def test_build_form_data_is_multipart_without_a_file(self) -> None:
+        """A form of text fields only is still multipart."""
+        from vastai.serverless.server.lib.backend import Backend
+
+        form = Backend._Backend__build_form_data({"url": "http://x/a.png", "prompt": "p"})
+        assert form().content_type.startswith("multipart/form-data")
+
+    @pytest.mark.asyncio
     async def test_handle_request_verified_signature_allows_request(
         self, serverless_backend_testkit, make_serverless_test_rsa_key
     ) -> None:
@@ -1099,12 +1391,11 @@ class TestBackendHandleRequest:
         - Message format matches __check_signature (json.dumps with indent=4, sort_keys=True)
         """
         key = make_serverless_test_rsa_key()
-        url = "https://tenant.example/v1/predict"
         backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
         backend._pubkey = key.publickey()
         fn = backend.create_handler(handler)
         req = serverless_backend_testkit.json_request(
-            serverless_backend_testkit.signed_auth(url, key)
+            serverless_backend_testkit.signed_auth({"mtoken": backend.mtoken}, key)
         )
         mock_model = MagicMock()
         with patch.object(
@@ -1211,27 +1502,17 @@ class TestBackendHandleRequest:
         assert r2.status == 200
 
     @pytest.mark.asyncio
-    async def test_handle_request_invalid_signature_returns_401(
+    async def test_handle_request_url_signed_bundle_returns_401(
         self, serverless_backend_testkit, make_serverless_test_rsa_key
     ) -> None:
-        """
-        Verifies secured mode rejects when the signature does not match the claimed URL.
-
-        This test verifies by:
-        1. Setting a real RSA public key on the backend
-        2. Sending a PKCS1 signature over a different URL than ``auth_data.url``
-        3. Asserting 401 without calling the model
-
-        Assumptions:
-        - ``__check_signature`` returns False when verify fails (cryptographically wrong sig)
-        """
+        """A genuine pre-1.2.0 bundle signed over this worker's URL is rejected."""
         key = make_serverless_test_rsa_key()
         backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
         backend._pubkey = key.publickey()
         fn = backend.create_handler(handler)
-        signed_url = "https://tenant.example/v1/predict"
-        body = serverless_backend_testkit.signed_auth(signed_url, key)
-        body["auth_data"]["url"] = "https://other.example/different"
+        body = serverless_backend_testkit.signed_auth(
+            {"url": backend.metrics.url}, key, url=backend.metrics.url
+        )
         req = serverless_backend_testkit.json_request(body)
         with patch.object(
             backend, "_Backend__call_backend", new_callable=AsyncMock
@@ -1239,6 +1520,135 @@ class TestBackendHandleRequest:
             resp = await fn(req)
         assert resp.status == 401
         mock_cb.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_handle_request_signature_for_other_worker_returns_401(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """A genuine bundle for another worker is rejected even though its own URL and signature match."""
+        key = make_serverless_test_rsa_key()
+        backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        fn = backend.create_handler(handler)
+        req = serverless_backend_testkit.json_request(
+            serverless_backend_testkit.signed_auth({"mtoken": "other-worker-mtoken"}, key)
+        )
+        with patch.object(
+            backend, "_Backend__call_backend", new_callable=AsyncMock
+        ) as mock_cb:
+            resp = await fn(req)
+        assert resp.status == 401
+        mock_cb.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_handle_request_without_master_token_returns_401(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """A worker with no MASTER_TOKEN rejects even a genuine signature over an empty mtoken."""
+        key = make_serverless_test_rsa_key()
+        backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        backend.mtoken = ""
+        fn = backend.create_handler(handler)
+        req = serverless_backend_testkit.json_request(
+            serverless_backend_testkit.signed_auth({"mtoken": ""}, key)
+        )
+        with patch.object(
+            backend, "_Backend__call_backend", new_callable=AsyncMock
+        ) as mock_cb:
+            resp = await fn(req)
+        assert resp.status == 401
+        mock_cb.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_handle_request_bad_signature_rejects_before_payload_parse(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key
+    ) -> None:
+        """A forged signature is rejected before the payload is parsed or its workload counted."""
+        key = make_serverless_test_rsa_key()
+        backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        fn = backend.create_handler(handler)
+        req = serverless_backend_testkit.json_request(
+            serverless_backend_testkit.signed_auth({"mtoken": "other-worker-mtoken"}, key)
+        )
+        parse = MagicMock()
+        with patch.object(type(handler), "get_data_from_request", classmethod(parse)):
+            with patch.object(backend.metrics, "_request_reject") as mock_reject:
+                resp = await fn(req)
+        assert resp.status == 401
+        parse.assert_not_called()
+        mock_reject.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_handle_request_missing_auth_rejects_before_payload_parse(
+        self, serverless_backend_testkit
+    ) -> None:
+        """A secured worker answers a request without auth_data with 422 and never parses its payload."""
+        backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
+        fn = backend.create_handler(handler)
+        req = serverless_backend_testkit.json_request({"payload": {"args": [], "kwargs": {}}})
+        parse = MagicMock()
+        with patch.object(type(handler), "get_data_from_request", classmethod(parse)):
+            resp = await fn(req)
+        assert resp.status == 422
+        assert serverless_backend_testkit.response_json(resp) == {"auth_data": "field missing"}
+        parse.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_handle_request_signature_failure_log_omits_mtoken(
+        self, serverless_backend_testkit, make_serverless_test_rsa_key, caplog
+    ) -> None:
+        """A rejected bundle is logged without the worker's MASTER_TOKEN."""
+        key = make_serverless_test_rsa_key()
+        backend, handler = serverless_backend_testkit.make_backend(unsecured=False)
+        backend._pubkey = key.publickey()
+        fn = backend.create_handler(handler)
+        req = serverless_backend_testkit.json_request(
+            serverless_backend_testkit.signed_auth({"mtoken": "other-worker-mtoken"}, key)
+        )
+        with caplog.at_level("DEBUG"):
+            resp = await fn(req)
+        assert resp.status == 401
+        assert "Signature error" in caplog.text
+        assert backend.mtoken not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_handle_request_session_extension_capped_at_max_lifetime(
+        self,
+        serverless_backend_testkit,
+        make_pyworker_session,
+    ) -> None:
+        """Per-request extension never pushes expiration past now + ``MAX_SESSION_LIFETIME``."""
+        from vastai.serverless.server.lib.backend import MAX_SESSION_LIFETIME
+
+        backend, handler = serverless_backend_testkit.make_backend()
+        fn = backend.create_handler(handler)
+        sid = "capped-sess"
+        sess = make_pyworker_session(
+            session_id=sid,
+            lifetime=MAX_SESSION_LIFETIME,
+            auth_data={},
+            expiration=time.time() + MAX_SESSION_LIFETIME,
+            on_close_route=None,
+            on_close_payload=None,
+            session_reqnum=0,
+        )
+        backend.sessions[sid] = sess
+        data = serverless_backend_testkit.auth_payload()
+        data["session_id"] = sid
+        with patch.object(
+            backend, "_Backend__call_backend", new_callable=AsyncMock
+        ), patch.object(
+            handler,
+            "generate_client_response",
+            new_callable=AsyncMock,
+            return_value=web.json_response({"s": "ok"}),
+        ):
+            resp = await fn(serverless_backend_testkit.json_request(data))
+        after = time.time()
+        assert resp.status == 200
+        assert sess.expiration <= after + MAX_SESSION_LIFETIME
 
     @pytest.mark.asyncio
     async def test_handle_request_session_request_extends_expiration(

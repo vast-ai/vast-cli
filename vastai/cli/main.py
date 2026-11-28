@@ -3,7 +3,9 @@ import sys
 import os
 import json
 import requests
+from datetime import datetime, timezone
 
+from vastai.api.client import is_search_quota_exceeded
 from vastai.cli.parser import apwrap, argument, MyWideHelpFormatter, set_completers
 from vastai.cli.util import (
     APIKEY_FILE, TFAKEY_FILE, VERSION, server_url_default, api_key_guard,
@@ -14,6 +16,39 @@ try:
     JSONDecodeError = json.JSONDecodeError
 except AttributeError:
     JSONDecodeError = ValueError
+
+
+def _is_tfa_session_expired(status_code, errmsg):
+    """True if this error signals an expired 2FA session key.
+
+    401 "Invalid user key" is sent when a deleted API key is used; an expired
+    TFA session instead returns 404 "Session expired. Please log in again."
+    (matches legacy vast.py's handling of both signals).
+    """
+    return (
+        (status_code == 401 and errmsg == "Invalid user key")
+        or (status_code == 404 and errmsg == "Session expired. Please log in again.")
+    )
+
+
+def with_quota_reset(response, errmsg):
+    """Append the reset time from ``X-RateLimit-Reset`` to a search quota denial's message."""
+    if not is_search_quota_exceeded(response):
+        return errmsg
+    try:
+        reset = datetime.fromtimestamp(int(response.headers["X-RateLimit-Reset"]), timezone.utc)
+    except (KeyError, ValueError):
+        return errmsg
+    return f"{errmsg}. Resets at {reset:%Y-%m-%d %H:%M} UTC."
+
+
+def read_key(path):
+    """The key stored at a path, or None if it is absent or unreadable."""
+    try:
+        with open(path) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
 
 
 def _emit_error(args, status_code, message):
@@ -47,15 +82,25 @@ def _emit_error(args, status_code, message):
             return
 
         env = os.environ.get("VAST_API_KEY")
-        file_key = None
-        if os.path.exists(APIKEY_FILE):
-            try:
-                with open(APIKEY_FILE) as f:
-                    file_key = f.read().strip()
-            except OSError:
-                pass
+        file_key = read_key(APIKEY_FILE)
+        tfa_key = read_key(TFAKEY_FILE)
 
-        if env and file_key:
+        # A --api-key outranks the rest, so a value matching none came from there.
+        sent = getattr(args, "api_key", None)
+        key_missing = not sent and not env and not file_key
+
+        if sent and sent == tfa_key:
+            print(f"  Sent your 2FA session key from {TFAKEY_FILE} (ends in {format_key_suffix(sent)}).", file=sys.stderr)
+            print("  If it has expired, start a new one: vastai tfa login", file=sys.stderr)
+        elif sent and sent != env and sent != file_key:
+            server = getattr(args, "url", None) or server_url_default
+            print(f"  Sent key from --api-key (ends in {format_key_suffix(sent)}).", file=sys.stderr)
+            print(f"  Check that key is valid for {server}.", file=sys.stderr)
+        elif key_missing:
+            print("  No API key is configured.", file=sys.stderr)
+            print("  Run: vastai set api-key <KEY>", file=sys.stderr)
+            print("  Create a key at https://console.vast.ai/manage-keys/", file=sys.stderr)
+        elif env and file_key:
             print(f"  Sent key from $VAST_API_KEY (ends in {format_key_suffix(env)}). Env var overrides the file.", file=sys.stderr)
             print(f"  Unset the VAST_API_KEY env var to use the saved key in {APIKEY_FILE} (ends in {format_key_suffix(file_key)}) instead.", file=sys.stderr)
         elif env:
@@ -66,7 +111,7 @@ def _emit_error(args, status_code, message):
 
 # Create the global parser instance
 parser = apwrap(
-    epilog="Use 'vast COMMAND --help' for more info about a command. AI agent? See https://raw.githubusercontent.com/vast-ai/vast-cli/master/vastai/SKILL.md",
+    epilog="Use 'vastai COMMAND --help' for more info about a command. AI agent? See https://raw.githubusercontent.com/vast-ai/vast-cli/master/vastai/SKILL.md",
     formatter_class=MyWideHelpFormatter
 )
 
@@ -79,8 +124,9 @@ def main():
         billing, storage, auth, misc, deployments, metrics,
         benchmarks,
         price_increase,
+        repl,
         update,
-        # clusters,  # cluster/overlay commands disabled for now
+        uninstall,
     )
 
     # Wire up tab completers now that command modules are loaded
@@ -111,9 +157,28 @@ def main():
     # Tab completion
     try:
         import argcomplete
+        import argparse
 
         from typing import List, Optional
+        from vastai.cli.parser import build_command_maps, two_stage_command_completions
         class MyAutocomplete(argcomplete.CompletionFinder):
+            # Two-stage (verb -> object) completion over the flat "verb object"
+            # subparser names. Logic in parser.py (pure + unit-tested).
+            def _command_maps(self):
+                cached = getattr(self, "_cmd_maps", None)
+                if cached is None:
+                    from vastai.cli.util import get_role
+                    cached = self._cmd_maps = build_command_maps(self._parser, role=get_role())
+                return cached
+
+            def _get_completions(self, comp_words, cword_prefix, cword_prequote, last_wordbreak_pos):
+                verbs, verb_objs, singles = self._command_maps()
+                cands, merged = two_stage_command_completions(
+                    comp_words, cword_prefix, verbs, verb_objs, singles)
+                if cands is not None:
+                    return cands
+                return super()._get_completions(merged, cword_prefix, cword_prequote, last_wordbreak_pos)
+
             def quote_completions(self, completions: List[str], cword_prequote: str, last_wordbreak_pos: Optional[int]) -> List[str]:
                 pre = super().quote_completions(completions, cword_prequote, last_wordbreak_pos)
                 return sorted(pre, key=lambda x: x.startswith('-'))
@@ -125,6 +190,13 @@ def main():
 
     args = parser.parse_args()
 
+    # Passive upgrade nudge: best-effort, ≤1 manifest GET + ≤1 stderr line per
+    # 24h, silent when offline/piped/CI. Never raises. Opt out with
+    # VASTAI_NO_UPDATE_CHECK=1. Runs first so it's visible before any command
+    # output, not buried after it. See selfupdate.py and §7.
+    from vastai.cli.selfupdate import notify_update
+    notify_update(args)
+
     # API key resolution
     if args.api_key is api_key_guard:
         key_file = TFAKEY_FILE if os.path.exists(TFAKEY_FILE) else APIKEY_FILE
@@ -134,13 +206,14 @@ def main():
         else:
             args.api_key = None
 
-    # Execute command with error handling
+    run_command(args)
+
+
+def run_command(args):
+    """Execute ``args.func(args)``, retrying once on an expired 2FA session key."""
     while True:
         try:
             res = args.func(args)
-
-            # Passive upgrade nudge — disabled for now (manual `vastai update`).
-            # from vastai.cli.selfupdate import notify_update; notify_update(args)
 
             if args.raw and res is not None:
                 try:
@@ -159,21 +232,21 @@ def main():
                 else:
                     errmsg = "(no detail message supplied)"
 
-            # 2FA session key expired -> retry with long-lived API key
-            if (e.response.status_code == 401 and errmsg == "Invalid user key"
-                    and os.path.exists(TFAKEY_FILE)):
+            # 2FA session key expired -> retry with long-lived API key.
+            if _is_tfa_session_expired(e.response.status_code, errmsg) and os.path.exists(TFAKEY_FILE):
                 print(f"Failed with error {e.response.status_code}: Your 2FA session has expired.")
                 os.remove(TFAKEY_FILE)
                 if os.path.exists(APIKEY_FILE):
                     with open(APIKEY_FILE, "r") as reader:
                         args.api_key = reader.read().strip()
                         print(f"Trying again with your normal API Key from {APIKEY_FILE}...")
+                        print("To start a new 2FA session, run: vastai tfa login")
                         continue
                 else:
-                    print("Please log in using the `tfa login` command and try again.")
+                    print("Run `vastai tfa login` to start a new 2FA session and try again.")
                     break
 
-            _emit_error(args, e.response.status_code, errmsg)
+            _emit_error(args, e.response.status_code, with_quota_reset(e.response, errmsg))
             break
 
         except ValueError as e:

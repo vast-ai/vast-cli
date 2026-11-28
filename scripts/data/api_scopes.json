@@ -1,0 +1,856 @@
+{
+  "_meta": {
+    "internal_scopes": [
+      "admin_read_new",
+      "admin_write_new",
+      "lower_admin",
+      "legion_s3",
+      "autoscaler_master"
+    ],
+    "note": "Keyed by URL pattern (Pyramid route pattern). Methods map to the scope required for that method on that route.",
+    "source": "generated from vast/web/paths.py + vast/web/scope.json"
+  },
+  "endpoints": {
+    "/api/controller/containers/": {
+      "PUT": "misc"
+    },
+    "/api/controller/cpus/": {
+      "PUT": "misc"
+    },
+    "/api/controller/disks/": {
+      "PUT": "misc"
+    },
+    "/api/controller/gpus/": {
+      "PUT": "misc"
+    },
+    "/api/controller/inetworks/": {
+      "PUT": "misc"
+    },
+    "/api/controller/machines/": {
+      "GET": "misc",
+      "PUT": "misc"
+    },
+    "/api/daemon/test_task/": {
+      "GET": "admin_read_new"
+    },
+    "/api/lw31av/serverless/apikeys/": {
+      "POST": "autoscaler_master"
+    },
+    "/api/v0/asks/": {},
+    "/api/v0/asks/bulk/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/asks/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/audit/records/": {
+      "GET": "admin_read_new"
+    },
+    "/api/v0/audit_log_filters/": {
+      "GET": "misc"
+    },
+    "/api/v0/audit_logs/": {
+      "GET": "misc"
+    },
+    "/api/v0/auth/apikeys/": {
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v0/auth/apikeys/{id}/": {
+      "DELETE": "user_write",
+      "GET": "user_read"
+    },
+    "/api/v0/auth/machine_key/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/auth/sessions/": {
+      "DELETE": "user_write",
+      "GET": "user_read"
+    },
+    "/api/v0/autojobs/": {
+      "GET": "misc",
+      "POST": "misc"
+    },
+    "/api/v0/autojobs/{id}/": {
+      "DELETE": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/benchmarks/": {
+      "GET": "misc",
+      "POST": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/bitbucket/api-token": {
+      "POST": "user_write"
+    },
+    "/api/v0/bitbucket/auth": {
+      "GET": "user_read"
+    },
+    "/api/v0/bitbucket/refresh": {
+      "PUT": "agents_write"
+    },
+    "/api/v0/bundles/": {
+      "GET": "misc",
+      "POST": "misc"
+    },
+    "/api/v0/bundles/{id}/": {
+      "PUT": "misc"
+    },
+    "/api/v0/bundles_bid_price/{id}/": {
+      "PUT": "misc"
+    },
+    "/api/v0/charges/": {
+      "GET": "billing_read"
+    },
+    "/api/v0/commands/copy_direct/": {
+      "DELETE": "instance_write",
+      "PUT": "instance_write"
+    },
+    "/api/v0/commands/get_copy_size/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/commands/rclone/": {
+      "DELETE": "instance_write",
+      "POST": "instance_write"
+    },
+    "/api/v0/commands/rclone/request/{token}/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/commands/rclone/{token}/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/commands/reset_apikey/": {
+      "PUT": "user_write"
+    },
+    "/api/v0/commands/rsync/": {
+      "DELETE": "instance_write",
+      "PUT": "instance_write"
+    },
+    "/api/v0/commands/schedule_job/": {
+      "GET": "instance_read",
+      "POST": "instance_write"
+    },
+    "/api/v0/commands/schedule_job/{id}/": {
+      "DELETE": "instance_write",
+      "PUT": "instance_write"
+    },
+    "/api/v0/commands/transfer_credit/": {
+      "PUT": "billing_write"
+    },
+    "/api/v0/controllers/random/": {
+      "GET": "misc"
+    },
+    "/api/v0/daemon/files/checksum/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/daemon/identify/": {
+      "POST": "machine_write"
+    },
+    "/api/v0/daemon/machine_snapshot/": {
+      "POST": "machine_read"
+    },
+    "/api/v0/daemon/report_self_test_results/": {
+      "POST": "machine_write"
+    },
+    "/api/v0/daemon/volume_cleanup/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/deployment/{id}/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read"
+    },
+    "/api/v0/deployment/{id}/download_url/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/deployment/{id}/heartbeat/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/deployment/{id}/start/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/deployment/{id}/stop/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/deployment/{id}/versions/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/deployments/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read",
+      "PUT": "instance_write"
+    },
+    "/api/v0/deployments/gc/": {
+      "POST": "autoscaler_master"
+    },
+    "/api/v0/disks/update": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/docker/tags/": {
+      "GET": "misc"
+    },
+    "/api/v0/endptjobs/": {
+      "GET": "misc",
+      "POST": "misc"
+    },
+    "/api/v0/endptjobs/{id}/": {
+      "DELETE": "misc",
+      "GET": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/images/": {
+      "POST": "misc"
+    },
+    "/api/v0/instances/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read",
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/accept-price-increase/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/accept-price-increase/{token}/": {
+      "GET": "user_read",
+      "POST": "user_read"
+    },
+    "/api/v0/instances/balance/{id}/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/instances/bid_price/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/command/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/count/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/instances/filters/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/instances/pending-price-increases/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/instances/prepay/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/reboot/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/recycle/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/request_logs/{id}/": {
+      "PUT": "instance_read"
+    },
+    "/api/v0/instances/take_snapshot/{id}/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/instances/update_template/{id}/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/{id}/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read",
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/{id}/accept-price-increase/": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/{id}/ssh/": {
+      "GET": "instance_read",
+      "POST": "instance_write",
+      "PUT": "instance_write"
+    },
+    "/api/v0/instances/{id}/ssh/{key}/": {
+      "DELETE": "instance_write"
+    },
+    "/api/v0/internet_distance/": {
+      "POST": "user_read"
+    },
+    "/api/v0/invoices/": {
+      "GET": "billing_read"
+    },
+    "/api/v0/jira/api-token": {
+      "POST": "user_write"
+    },
+    "/api/v0/jira/auth": {
+      "GET": "user_read"
+    },
+    "/api/v0/launch_instance/": {
+      "PUT": "misc"
+    },
+    "/api/v0/legion/agent/": {
+      "DELETE": "agents_write",
+      "GET": "agents_read",
+      "POST": "agents_write",
+      "PUT": "agents_write"
+    },
+    "/api/v0/legion/agents/": {
+      "GET": "agents_read"
+    },
+    "/api/v0/legion/repos/": {
+      "GET": "agents_read"
+    },
+    "/api/v0/legion/task/": {
+      "DELETE": "agents_write",
+      "GET": "agents_read",
+      "POST": "agents_write",
+      "PUT": "admin_write_new"
+    },
+    "/api/v0/legion/tasks/": {
+      "GET": "agents_read"
+    },
+    "/api/v0/machine/metrics/": {
+      "POST": "machine_write"
+    },
+    "/api/v0/machine/volume_info/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machine_up/set_info/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/": {
+      "GET": "machine_read",
+      "POST": "machine_write",
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/create_asks/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/create_bids/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/defrag_offers/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/errors": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machines/errors/count": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machines/get_instance_secrets/{instance_uuid}/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machines/maintenances": {
+      "DELETE": "machine_write",
+      "GET": "instance_read",
+      "POST": "instance_read"
+    },
+    "/api/v0/machines/maintenances/batch": {
+      "DELETE": "machine_write",
+      "POST": "machine_write"
+    },
+    "/api/v0/machines/report_new_key/": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/subdomain/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machines/transfer_ownership": {
+      "POST": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/machines/{machine_id}/asks": {
+      "DELETE": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/cancel_maint": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/cleanup": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/defjob": {
+      "DELETE": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/dnotify": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/force_delete": {
+      "POST": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/minbid": {
+      "PUT": "machine_write"
+    },
+    "/api/v0/machines/{machine_id}/report": {
+      "PUT": "instance_write"
+    },
+    "/api/v0/machines/{machine_id}/reports": {
+      "GET": "machine_read"
+    },
+    "/api/v0/mailchimp/audience/{audienceID}/": {
+      "GET": "misc",
+      "POST": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/metrics/gpu/current/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/metrics/gpu/history/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/metrics/gpu/locations/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/notify/": {},
+    "/api/v0/notify/verify_fail/": {
+      "POST": "misc"
+    },
+    "/api/v0/oauth/bitbucket/callback": {
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/bitbucket/login": {
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/connect-discord/": {
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/jira/callback": {
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/jira/login": {
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/services": {
+      "DELETE": "user_write",
+      "GET": "user_read"
+    },
+    "/api/v0/oauth/start-discord-oauth/": {
+      "GET": "user_read"
+    },
+    "/api/v0/platform_fees/gpu/": {
+      "DELETE": "admin_write_new",
+      "POST": "admin_write_new",
+      "PUT": "admin_write_new"
+    },
+    "/api/v0/referral/{id}/": {
+      "PUT": "misc"
+    },
+    "/api/v0/request_cert/": {
+      "GET": "machine_read",
+      "POST": "machine_write"
+    },
+    "/api/v0/s3/readme/": {
+      "POST": "misc"
+    },
+    "/api/v0/search/asks/": {
+      "GET": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/secrets/": {
+      "DELETE": "user_write",
+      "GET": "user_read",
+      "POST": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/serverless/endpoints/spend": {
+      "GET": "user_read"
+    },
+    "/api/v0/serverless/metrics/": {
+      "POST": "misc"
+    },
+    "/api/v0/serverless/workergroups/spend": {
+      "GET": "user_read"
+    },
+    "/api/v0/sign_cert/": {
+      "POST": "admin_write_new"
+    },
+    "/api/v0/ssh/": {
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v0/ssh/daemon/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/ssh/{id}/": {
+      "DELETE": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/stripe-connect-disconnect/": {
+      "GET": "misc"
+    },
+    "/api/v0/stripe-connect-redirect/": {
+      "GET": "misc"
+    },
+    "/api/v0/stripe-connect-return/{token}/": {
+      "GET": "misc"
+    },
+    "/api/v0/stripe-connect-start/": {
+      "GET": "misc"
+    },
+    "/api/v0/stripe/attach-payment-method": {
+      "POST": "billing_write"
+    },
+    "/api/v0/stripe/confirm-payment-status": {},
+    "/api/v0/stripe/payment-intent": {
+      "POST": "billing_write"
+    },
+    "/api/v0/stripe/payment-methods": {},
+    "/api/v0/subaccounts/": {
+      "GET": "user_read"
+    },
+    "/api/v0/subaccounts/regenerate_keys/": {
+      "PUT": "user_write"
+    },
+    "/api/v0/team/": {
+      "DELETE": "user_write",
+      "POST": "user_write",
+      "PUT": "team_write"
+    },
+    "/api/v0/team/apikeys/": {
+      "GET": "team_write"
+    },
+    "/api/v0/team/balances": {
+      "GET": "user_read"
+    },
+    "/api/v0/team/invite/": {
+      "POST": "team_write"
+    },
+    "/api/v0/team/invite/{token}/": {
+      "GET": "user_read"
+    },
+    "/api/v0/team/members/": {
+      "GET": "team_read"
+    },
+    "/api/v0/team/members/{id}/": {
+      "DELETE": "team_write"
+    },
+    "/api/v0/team/members/{id}/roles/": {
+      "DELETE": "team_write",
+      "POST": "team_write",
+      "PUT": "team_write"
+    },
+    "/api/v0/team/roles-full/": {
+      "GET": "team_read"
+    },
+    "/api/v0/team/roles/": {
+      "GET": "team_read",
+      "POST": "team_write"
+    },
+    "/api/v0/team/roles/{id}/": {
+      "DELETE": "team_write",
+      "GET": "team_read",
+      "PUT": "team_write"
+    },
+    "/api/v0/team/sessions/": {
+      "GET": "team_write"
+    },
+    "/api/v0/team/transfer/": {
+      "PUT": "team_write"
+    },
+    "/api/v0/template/": {
+      "DELETE": "user_write",
+      "GET": "user_read",
+      "POST": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/template/params": {
+      "GET": "user_read"
+    },
+    "/api/v0/template/recent/": {
+      "GET": "user_read"
+    },
+    "/api/v0/tfa/": {
+      "DELETE": "user_write",
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/authorize-new-method/": {
+      "POST": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/tfa/confirm-new/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/email/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/regen-backup-codes/": {
+      "PUT": "user_write"
+    },
+    "/api/v0/tfa/resend/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/sms/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/sms/resend/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/status/": {
+      "GET": "user_read"
+    },
+    "/api/v0/tfa/test-submit/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/test/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/totp-setup/": {
+      "POST": "user_write"
+    },
+    "/api/v0/tfa/update/": {
+      "PUT": "user_write"
+    },
+    "/api/v0/upload_logs/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/user/earnings": {
+      "GET": "billing_read"
+    },
+    "/api/v0/user/earnings/data": {
+      "GET": "billing_read"
+    },
+    "/api/v0/user/template_performance": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/": {
+      "POST": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/users/cloud/": {
+      "DELETE": "user_write",
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v0/users/cloud/dropbox/start/": {
+      "GET": "user_write"
+    },
+    "/api/v0/users/cloud_integrations/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/current/": {
+      "DELETE": "user_read",
+      "GET": "user_read",
+      "PUT": "user_read"
+    },
+    "/api/v0/users/current/change-email/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/current/password-resets/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/root/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/save-context/": {
+      "PUT": "user_read"
+    },
+    "/api/v0/users/{user_id}": {
+      "PUT": "user_write"
+    },
+    "/api/v0/users/{user_id}/created-templates/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/{user_id}/credit-pay/": {
+      "POST": "billing_write"
+    },
+    "/api/v0/users/{user_id}/credit/": {
+      "POST": "billing_write"
+    },
+    "/api/v0/users/{user_id}/invoices/": {
+      "GET": "billing_read"
+    },
+    "/api/v0/users/{user_id}/ipaddrs/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/{user_id}/machine-earnings/": {
+      "GET": "billing_read"
+    },
+    "/api/v0/users/{user_id}/machine-reports/": {
+      "GET": "machine_read"
+    },
+    "/api/v0/users/{user_id}/machine-reports/acknowledge": {
+      "POST": "machine_write"
+    },
+    "/api/v0/users/{user_id}/notification-prefs/": {
+      "GET": "user_read",
+      "PUT": "user_write"
+    },
+    "/api/v0/users/{user_id}/payment-bitpay/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/{user_id}/payment-checkout/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/{user_id}/payment-crypto-com/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/{user_id}/payment-methods/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/{user_id}/payment-methods/{id}/": {
+      "DELETE": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/users/{user_id}/promo/{code}/": {
+      "POST": "user_write"
+    },
+    "/api/v0/users/{user_id}/referral-count/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/{user_id}/settings/": {
+      "GET": "user_read"
+    },
+    "/api/v0/users/{user_id}/template/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/users/{user_id}/templates/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read",
+      "POST": "instance_write"
+    },
+    "/api/v0/users/{user_id}/templates/autoscaler/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/users/{user_id}/templates/popular/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/users/{user_id}/templates/referral/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/users/{user_id}/templates/{hash_id}/": {
+      "GET": "instance_read"
+    },
+    "/api/v0/users/{user_id}/verify-email/": {
+      "POST": "user_write"
+    },
+    "/api/v0/volumes/": {
+      "DELETE": "instance_write",
+      "GET": "instance_read",
+      "POST": "instance_write",
+      "PUT": "instance_write"
+    },
+    "/api/v0/volumes/copy/": {
+      "POST": "instance_write"
+    },
+    "/api/v0/volumes/search/": {
+      "POST": "misc"
+    },
+    "/api/v0/volumes/unlist": {
+      "POST": "machine_write"
+    },
+    "/api/v0/webhooks/": {
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v0/webhooks/{id}/": {
+      "DELETE": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v0/workergroups/": {
+      "GET": "misc",
+      "POST": "misc"
+    },
+    "/api/v0/workergroups/{id}/": {
+      "DELETE": "misc",
+      "PUT": "misc"
+    },
+    "/api/v0/workhorse/email/": {
+      "GET": "admin_read_new"
+    },
+    "/api/v0/workhorse/expired_contracts/": {
+      "GET": "admin_read_new"
+    },
+    "/api/v0/workhorse/expired_machines/": {
+      "GET": "admin_read_new"
+    },
+    "/api/v1/audit_logs/": {
+      "GET": "misc"
+    },
+    "/api/v1/counts/": {
+      "GET": "instance_read"
+    },
+    "/api/v1/hubspot/contacts/": {
+      "POST": "user_write",
+      "PUT": "user_write"
+    },
+    "/api/v1/hubspot/newsletters/": {
+      "DELETE": "user_write",
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v1/hubspot/subscriptions/marketing/": {
+      "DELETE": "user_write",
+      "GET": "user_read",
+      "POST": "user_write"
+    },
+    "/api/v1/instances/": {
+      "GET": "instance_read"
+    },
+    "/api/v1/instances/lite/": {
+      "GET": "instance_read"
+    },
+    "/api/v1/invoices/": {
+      "GET": "billing_read"
+    },
+    "/api/v1/template/": {
+      "GET": "user_read",
+      "PUT": "user_write"
+    },
+    "/api/v1/templates/fetch-tags": {
+      "POST": "user_read"
+    },
+    "/api/v1/templates/validate-auth": {
+      "POST": "user_read"
+    },
+    "/bitpay-webhook/": {
+      "POST": "misc"
+    },
+    "/careers/": {
+      "GET": "misc"
+    },
+    "/crypto-com-webhook/": {
+      "GET": "misc"
+    },
+    "/faq/": {
+      "GET": "misc"
+    },
+    "/fulls_webdev/": {
+      "GET": "misc"
+    },
+    "/gesys_gpupro/": {
+      "GET": "misc"
+    },
+    "/get_proxy/": {
+      "GET": "misc"
+    },
+    "/grab_commands/": {
+      "GET": "misc"
+    },
+    "/health/": {
+      "GET": "misc"
+    },
+    "/hosting/": {
+      "GET": "misc"
+    },
+    "/landing/": {
+      "GET": "misc"
+    },
+    "/my_bouncer/": {
+      "GET": "misc"
+    },
+    "/privacy/": {
+      "GET": "misc"
+    },
+    "/stripe-connect-redirect/": {
+      "GET": "misc"
+    },
+    "/stripe-connect-return/": {
+      "GET": "misc"
+    },
+    "/stripe-webhook/connect/": {
+      "GET": "misc"
+    },
+    "/stripe-webhook/normal/": {
+      "GET": "misc"
+    },
+    "/terms/": {
+      "GET": "misc"
+    },
+    "/upload_logs/": {
+      "POST": "user_write"
+    }
+  }
+}

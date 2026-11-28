@@ -64,6 +64,10 @@ offers = vast.search_offers(query='gpu_name=RTX_4090 num_gpus>=4 reliability>0.9
 # Create an instance from an offer
 result = vast.create_instance(id=<offer_id>, image="pytorch/pytorch:latest", disk=50)
 
+# ...as a jupyter instance on a direct connection
+result = vast.create_instance(id=<offer_id>, image="pytorch/pytorch:latest", disk=50,
+                              jupyter=True, direct=True, jupyter_lab=True)
+
 # Lifecycle
 vast.start_instance(id=12345)
 vast.stop_instance(id=12345)
@@ -93,15 +97,33 @@ offers = vast.search_offers(query='gpu_name=RTX_3090 num_gpus>=2')
 # Search volume offers
 volumes = vast.search_volumes(query='...')
 
-# Search network volumes
-net_vols = vast.search_network_volumes()
-
 # Search templates
 templates = vast.search_templates()
 
 # Search invoices
 invoices = vast.search_invoices()
 ```
+
+### Data Transfer
+
+```python
+# copy() takes vast URLs: "[C.|V.]id:path", "cloud_service[.id]:path", or "local:path"
+vast.copy("local:./data/", "C.12345:/workspace/data/")   # Local → instance
+vast.copy("C.12345:/workspace/results/", "local:./out/") # Instance → local
+vast.copy("12345:/workspace/", "67890:/workspace/")      # Instance → instance (legacy format)
+vast.copy("s3.101:/data/", "C.12345:/workspace/")        # Cloud service → instance
+vast.copy("V.1234:/file", "C.5678:/workspace/")          # Volume → instance
+vast.copy("V.1234:/file", "s3.101:/workspace/")          # Volume → cloud service
+
+vast.cancel_copy(dst_id=12345)                           # Cancel an in-progress copy
+
+# Cloud sync via a saved cloud connection (see the UI settings page for connection IDs)
+vast.cloud_copy(src="./data", dst="s3://bucket/path", instance=12345,
+                connection=<conn_id>, transfer="Instance To Cloud")
+vast.cancel_sync(dst_id=12345)
+```
+
+Volume copy is currently only supported for copying to other volumes, instances, or cloud services, not local. Do not use `/root` or `/` as a destination directory — it breaks ssh permissions on the instance and future copies fail. See https://vast.ai/docs/gpu-instances/data-movement#constraints.
 
 ### Serverless Deployments
 
@@ -158,11 +180,12 @@ offers = client.search(
     max_dph_total=2.0,
 )
 
-# Create an instance
+# Create an instance (SyncClient takes an InstanceConfig, not loose kwargs)
+from vastai.data.instance import InstanceConfig
+
 instance = client.create_instance(
     offer_id=<id>,
-    image="pytorch/pytorch:latest",
-    disk_gb=50,
+    config=InstanceConfig(image="pytorch/pytorch:latest", disk=50),
 )
 
 # List your instances
@@ -179,6 +202,7 @@ client.destroy_instance(instance_or_id=12345)
 ```python
 import asyncio
 from vastai import AsyncClient
+from vastai.data.instance import InstanceConfig
 
 async def main():
     async with AsyncClient(api_key="YOUR_API_KEY") as client:
@@ -186,7 +210,8 @@ async def main():
         offers = await client.search(num_gpus=1, gpu_name="A100")
 
         # Create instance
-        instance = await client.create_instance(offer_id=<id>, image="ubuntu:22.04")
+        instance = await client.create_instance(
+            offer_id=<id>, config=InstanceConfig(image="ubuntu:22.04"))
 
         # List instances
         instances = await client.show_instances()  # returns list[AsyncInstance]

@@ -255,3 +255,23 @@ class TestTfaMethodFieldsFormatUtc:
         created_formatter = dict((f[0], f[3]) for f in TFA_METHOD_FIELDS)["created_at"]
         assert created_formatter(None) == "N/A"
         assert created_formatter(0) == "N/A"
+
+
+class TestTfaLoginLifetime:
+    def test_lifetime_is_sent_as_lifetime_sec(self, parse_argv, patch_get_client, mock_response, tmp_path, monkeypatch):
+        import vastai.cli.util as cli_util
+        monkeypatch.setattr(cli_util, "TFAKEY_FILE", str(tmp_path / "tfa_key"))
+        patch_get_client.post.return_value = mock_response(200, {"session_key": "s" * 64})
+        args = parse_argv(["tfa", "login", "-t", "totp", "-c", "123456", "--lifetime", "3600"])
+        args.func(args)
+        path, = patch_get_client.post.call_args[0]
+        assert path == "/api/v0/tfa/"
+        assert patch_get_client.post.call_args.kwargs["json_data"]["lifetime_sec"] == 3600
+
+    def test_no_lifetime_sends_none(self, parse_argv, patch_get_client, mock_response, tmp_path, monkeypatch):
+        import vastai.cli.util as cli_util
+        monkeypatch.setattr(cli_util, "TFAKEY_FILE", str(tmp_path / "tfa_key"))
+        patch_get_client.post.return_value = mock_response(200, {"session_key": "s" * 64})
+        args = parse_argv(["tfa", "login", "-t", "totp", "-c", "123456"])
+        args.func(args)
+        assert "lifetime_sec" not in patch_get_client.post.call_args.kwargs["json_data"]

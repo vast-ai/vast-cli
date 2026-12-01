@@ -110,3 +110,57 @@ class TestHttpErrors:
         args = parse_argv(["show", "user", "--raw"])
         with pytest.raises(HTTPError):
             args.func(args)
+
+
+class TestTransferCredit:
+    def _sent(self, patch_get_client):
+        call = patch_get_client.put.call_args
+        assert "/commands/transfer_credit/" in call[0][0]
+        return call.kwargs["json_data"]
+
+    def test_a_plain_transfer_sends_from_me_with_no_key(self, parse_argv, patch_get_client, mock_response, capsys):
+        patch_get_client.put.return_value = mock_response(200, {"success": True})
+        args = parse_argv(["transfer", "credit", "-r", "user@test.com", "-a", "5", "--skip"])
+        args.func(args)
+        assert self._sent(patch_get_client) == {"sender": "me", "recipient": "user@test.com", "amount": 5.0}
+        assert "Sent 5.0 to user@test.com" in capsys.readouterr().out
+
+    def test_from_moves_credit_back_from_a_subaccount(self, parse_argv, patch_get_client, mock_response, capsys):
+        patch_get_client.put.return_value = mock_response(200, {"success": True})
+        args = parse_argv(["transfer", "credit", "--from", "sub@test.com", "-r", "me", "-a", "2.5", "--skip"])
+        args.func(args)
+        assert self._sent(patch_get_client) == {"sender": "sub@test.com", "recipient": "me", "amount": 2.5}
+        assert "Moved 2.5 from sub@test.com to me" in capsys.readouterr().out
+
+    def test_the_idempotency_key_is_sent_when_given(self, parse_argv, patch_get_client, mock_response):
+        patch_get_client.put.return_value = mock_response(200, {"success": True})
+        args = parse_argv(["transfer", "credit", "-r", "user@test.com", "-a", "5", "--idempotency-key", "payroll-1", "--skip"])
+        args.func(args)
+        assert self._sent(patch_get_client)["idempotency_key"] == "payroll-1"
+
+    def test_a_refusal_prints_the_servers_error(self, parse_argv, patch_get_client, mock_response, capsys):
+        patch_get_client.put.return_value = mock_response(403, {"success": False, "error": "not_your_subaccount",
+                                                                "msg": "sender must be one of your sub-accounts"})
+        args = parse_argv(["transfer", "credit", "--from", "123", "-r", "me", "-a", "1", "--skip"])
+        args.func(args)
+        assert "not_your_subaccount: sender must be one of your sub-accounts" in capsys.readouterr().out
+
+
+class TestSubaccountSpend:
+    def test_show_subaccounts_shows_total_spend(self, parse_argv, patch_get_client, mock_response, capsys):
+        patch_get_client.get.return_value = mock_response(200, {
+            "users": [{"id": 2, "email": "sub@test.com", "balance": 0.0, "credit": 12.5, "total_spend": -40.25}]
+        })
+        args = parse_argv(["show", "subaccounts"])
+        args.func(args)
+        out = capsys.readouterr().out
+        assert "Total Spend" in out and "-40.25" in out
+
+
+def test_the_sdk_passes_sender_and_key_through():
+    from unittest.mock import MagicMock
+    from vastai.api import teams
+    client = MagicMock()
+    client.put.return_value.json.return_value = {"success": True}
+    teams.transfer_credit(client, recipient="me", amount=1.0, sender="7", idempotency_key="k-1")
+    assert client.put.call_args.kwargs["json_data"] == {"sender": "7", "recipient": "me", "amount": 1.0, "idempotency_key": "k-1"}

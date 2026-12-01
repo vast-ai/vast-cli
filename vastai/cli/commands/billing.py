@@ -664,6 +664,16 @@ def show__ipaddrs(args):
 # transfer credit
 # ---------------------------------------------------------------------------
 
+def server_message(error):
+    """The server's msg for a refused request (403 not_your_subaccount, 409 idempotency_key_reused, ...), else the error."""
+    response = getattr(error, "response", None)
+    try:
+        body = response.json()
+        return f"{body.get('error', response.status_code)}: {body.get('msg', '')}".strip()
+    except Exception:
+        return str(error)
+
+
 @parser.command(
     argument("recipient_pos", nargs="?", default=None, metavar="RECIPIENT",
              help="email (or id) of recipient account (positional; use --recipient to name)"),
@@ -671,8 +681,12 @@ def show__ipaddrs(args):
              help="dollars of credit to transfer (positional; use --amount to name)"),
     argument("-r", "--recipient", help="email (or id) of recipient account", type=str, default=None),
     argument("-a", "--amount",    help="dollars of credit to transfer", type=float, default=None),
+    argument("--from", dest="sender", default="me", metavar="SUBACCOUNT",
+             help="email (or id) of one of your sub-accounts to move credit back from; the recipient must then be you (me)"),
+    argument("--idempotency-key", dest="idempotency_key", default=None, metavar="KEY",
+             help="key that makes a retried transfer move credit only once (1-128 of A-Z a-z 0-9 . _ : -)"),
     argument("--skip", help="skip confirmation", action="store_true", default=False),
-    usage="vastai transfer credit [--recipient EMAIL] [--amount DOLLARS] [RECIPIENT AMOUNT]",
+    usage="vastai transfer credit [--recipient EMAIL] [--amount DOLLARS] [--from SUBACCOUNT] [--idempotency-key KEY] [RECIPIENT AMOUNT]",
     help="Transfer credits to another account",
     epilog=deindent("""
         Transfer credits to another account. This action is irreversible.
@@ -681,6 +695,14 @@ def show__ipaddrs(args):
           vastai transfer credit --recipient user@example.com --amount 25.50
           vastai transfer credit -r user@example.com -a 25.50
           vastai transfer credit user@example.com 25.50
+
+        Move unused credit back from one of your own sub-accounts (the recipient is you):
+          vastai transfer credit --from sub@example.com --recipient me --amount 25.50
+
+        If you are not sure a transfer went through (a timeout, a dropped connection), repeat it with the
+        same --idempotency-key: it moves credit at most once and returns the first result. The same key
+        with a different recipient, sender or amount is refused.
+          vastai transfer credit -r user@example.com -a 25.50 --idempotency-key payroll-2026-12-01
     """),
 )
 def transfer__credit(args):
@@ -692,25 +714,34 @@ def transfer__credit(args):
         print("Error: both recipient and amount are required (as flags or positional args).")
         return
 
+    sender = args.sender
+    pulling_back = str(sender).strip().lower() != "me"
     if not args.skip:
-        print(f"Transfer ${amount} credit to account {recipient}?  This is irreversible.")
+        if pulling_back:
+            print(f"Move ${amount} credit from sub-account {sender} to {recipient}?  This is irreversible.")
+        else:
+            print(f"Transfer ${amount} credit to account {recipient}?  This is irreversible.")
         ok = input("Continue? [y/n] ")
         if ok.strip().lower() != "y":
             return
 
     if args.explain:
         print("request json: ")
-        print({"sender": "me", "recipient": recipient, "amount": amount})
+        request_json = {"sender": sender, "recipient": recipient, "amount": amount}
+        if args.idempotency_key is not None:
+            request_json["idempotency_key"] = args.idempotency_key
+        print(request_json)
 
     client = get_client(args)
     try:
-        rj = teams_api.transfer_credit(client, recipient=recipient, amount=amount)
+        rj = teams_api.transfer_credit(client, recipient=recipient, amount=amount, sender=sender,
+                                       idempotency_key=args.idempotency_key)
         if rj["success"]:
-            print(f"Sent {amount} to {recipient}")
+            print(f"Moved {amount} from {sender} to {recipient}" if pulling_back else f"Sent {amount} to {recipient}")
         else:
             print(rj["msg"])
     except Exception as e:
-        print(f"Failed with error: {e}")
+        print(f"Failed with error: {server_message(e)}")
 
 
 # ---------------------------------------------------------------------------

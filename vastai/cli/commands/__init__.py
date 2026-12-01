@@ -25,5 +25,4 @@ def register_all_commands(parser):
         repl,
         update,
         uninstall,
-        # clusters,  # cluster/overlay commands disabled for now
     )

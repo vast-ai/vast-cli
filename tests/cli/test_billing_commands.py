@@ -127,10 +127,10 @@ class TestTransferCredit:
 
     def test_from_moves_credit_back_from_a_subaccount(self, parse_argv, patch_get_client, mock_response, capsys):
         patch_get_client.put.return_value = mock_response(200, {"success": True})
-        args = parse_argv(["transfer", "credit", "--from", "sub@test.com", "-r", "me", "-a", "2.5", "--skip"])
+        args = parse_argv(["transfer", "credit", "--from", "123456", "-r", "me", "-a", "2.5", "--skip"])
         args.func(args)
-        assert self._sent(patch_get_client) == {"sender": "sub@test.com", "recipient": "me", "amount": 2.5}
-        assert "Moved 2.5 from sub@test.com to me" in capsys.readouterr().out
+        assert self._sent(patch_get_client) == {"sender": "123456", "recipient": "me", "amount": 2.5}
+        assert "Moved 2.5 from 123456 to me" in capsys.readouterr().out
 
     def test_the_idempotency_key_is_sent_when_given(self, parse_argv, patch_get_client, mock_response):
         patch_get_client.put.return_value = mock_response(200, {"success": True})

@@ -1103,7 +1103,7 @@ class VastAI:
 
     def transfer_credit(self, recipient: str, amount: float, sender: str = "me",
                         idempotency_key: str | None = None) -> dict:
-        """Transfer credit to another account, or move it back from one of your sub-accounts (`sender`).
+        """Transfer credit to another account, or move it back from one of your sub-accounts (`sender`, its ID).
         Pass `idempotency_key` to make a retried transfer move credit only once."""
         return teams.transfer_credit(self.client, recipient=recipient, amount=amount, sender=sender,
                                      idempotency_key=idempotency_key)

@@ -169,7 +169,7 @@ def transfer_credit(client: VastClient, recipient: str, amount: float, sender: s
         client: VastClient instance.
         recipient: Recipient identifier (email or user ID). When `sender` names a sub-account, this must be you ("me").
         amount: Amount of credit to transfer.
-        sender: "me" (the default), or the email or ID of one of your own sub-accounts to move credit back from.
+        sender: "me" (the default), or the numeric ID of one of your own sub-accounts to move credit back from.
         idempotency_key: Optional key (1-128 characters of letters, digits, ".", "_", ":", "-"). A request repeated with
             the same key returns the first result instead of moving credit again; the same key with different
             arguments is refused with 409 idempotency_key_reused.

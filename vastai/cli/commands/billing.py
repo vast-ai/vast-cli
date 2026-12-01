@@ -681,12 +681,12 @@ def server_message(error):
              help="dollars of credit to transfer (positional; use --amount to name)"),
     argument("-r", "--recipient", help="email (or id) of recipient account", type=str, default=None),
     argument("-a", "--amount",    help="dollars of credit to transfer", type=float, default=None),
-    argument("--from", dest="sender", default="me", metavar="SUBACCOUNT",
-             help="email (or id) of one of your sub-accounts to move credit back from; the recipient must then be you (me)"),
+    argument("--from", dest="sender", default="me", metavar="SUBACCOUNT_ID",
+             help="id of one of your sub-accounts to move credit back from (see show subaccounts); the recipient must then be you (me)"),
     argument("--idempotency-key", dest="idempotency_key", default=None, metavar="KEY",
              help="key that makes a retried transfer move credit only once (1-128 of A-Z a-z 0-9 . _ : -)"),
     argument("--skip", help="skip confirmation", action="store_true", default=False),
-    usage="vastai transfer credit [--recipient EMAIL] [--amount DOLLARS] [--from SUBACCOUNT] [--idempotency-key KEY] [RECIPIENT AMOUNT]",
+    usage="vastai transfer credit [--recipient EMAIL] [--amount DOLLARS] [--from SUBACCOUNT_ID] [--idempotency-key KEY] [RECIPIENT AMOUNT]",
     help="Transfer credits to another account",
     epilog=deindent("""
         Transfer credits to another account. This action is irreversible.
@@ -696,8 +696,8 @@ def server_message(error):
           vastai transfer credit -r user@example.com -a 25.50
           vastai transfer credit user@example.com 25.50
 
-        Move unused credit back from one of your own sub-accounts (the recipient is you):
-          vastai transfer credit --from sub@example.com --recipient me --amount 25.50
+        Move unused credit back from one of your own sub-accounts, by its id (the recipient is you):
+          vastai transfer credit --from 123456 --recipient me --amount 25.50
 
         If you are not sure a transfer went through (a timeout, a dropped connection), repeat it with the
         same --idempotency-key: it moves credit at most once and returns the first result. The same key

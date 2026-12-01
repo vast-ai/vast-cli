@@ -358,7 +358,8 @@ https://cloud.vast.ai/billing/       # Billing
 ### API
 
 ```
-https://console.vast.ai/api/v0/instances/      # Instances endpoint
+https://console.vast.ai/api/v1/instances/      # List your instances (paginated)
+https://console.vast.ai/api/v0/instances/<id>/ # One instance: GET, PUT, DELETE
 https://console.vast.ai/api/v0/asks/           # Offers search
 ```
 

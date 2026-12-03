@@ -556,7 +556,6 @@ def show__user(args):
 
     Name                            Type       Description
 
-    ssh_key                         string
     paypal_email                    string
     wise_email                      string
     email                           string

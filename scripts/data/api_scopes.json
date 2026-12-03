@@ -359,6 +359,9 @@
     "/api/v0/machines/{machine_id}/cancel_maint": {
       "PUT": "machine_write"
     },
+    "/api/v0/machines/{machine_id}/contracts": {
+      "GET": "machine_read"
+    },
     "/api/v0/machines/{machine_id}/cleanup": {
       "PUT": "machine_write"
     },

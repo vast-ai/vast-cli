@@ -205,8 +205,11 @@ vastai copy V.1234:/file s3.101:/workspace/              # Volume → cloud serv
 vastai cloud copy --src ./data --dst s3://bucket/path \
   --instance 12345 --connection <conn-id> \
   --transfer "Instance To Cloud"                         # To cloud storage (add connection in UI on settings page)
-vastai cancel copy <dst-id>                              # Cancel in-progress copy
+vastai cancel copy <cp_id>                               # Cancel a specific copy, print returned state
+vastai cancel copy <dst-id>                              # Legacy instance ID shim
 ```
+
+Instance and volume copy starts print `cp_id` when supplied by the server. A `copy_in_progress` conflict prints the holder copy ID, state, and `vastai cancel copy <cp_id>` command. Cancellation prints the current state without waiting; `cancelling` is not confirmation that the copy has stopped. Retry `cancel_failed` with the same command. Cloud copies retain their separate lifecycle.
 
 **cloud copy flags:** `--src`, `--dst`, `--instance`, `--connection`, `--transfer`
 
@@ -230,8 +233,6 @@ vastai show volumes                                      # List your volumes
 vastai create volume <offer_id> [-s SIZE] [-n NAME]      # Create volume (offer_id from search volumes)
 vastai clone volume <source_id> <dest_id> [-s SIZE]      # Clone volume (dest_id from search volumes)
 vastai delete volume <id>                                # Delete volume
-vastai create network-volume ...                         # Create network volume
-vastai list network-volume                               # List network volumes
 vastai take snapshot <instance_id> --repo REPO --docker_login_user USER --docker_login_pass PASS  # Snapshot instance to volume
 ```
 
@@ -358,7 +359,8 @@ https://cloud.vast.ai/billing/       # Billing
 ### API
 
 ```
-https://console.vast.ai/api/v0/instances/      # Instances endpoint
+https://console.vast.ai/api/v1/instances/      # List your instances (paginated)
+https://console.vast.ai/api/v0/instances/<id>/ # One instance: GET, PUT, DELETE
 https://console.vast.ai/api/v0/asks/           # Offers search
 ```
 

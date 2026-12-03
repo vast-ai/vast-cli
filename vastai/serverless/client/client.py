@@ -1,5 +1,5 @@
 # client.py
-from .connection import _make_request
+from .connection import _make_request, _require_public_worker_url
 from .endpoint import Endpoint, Endpoint_
 from .managed import ManagedEndpoint, ManagedDeployment
 from .worker import Worker
@@ -12,6 +12,7 @@ from vastai.data.deployment import (
     DeploymentPutResponse,
 )
 from vastai.data.workergroup import WorkergroupConfig
+from vastai._user_agent import build_user_agent
 import asyncio
 import aiohttp
 import ssl
@@ -210,7 +211,7 @@ class _ServerlessBase(Generic[R]):
             return await self._transport_owner.get_ssl_context()
         if self._ssl_context is None:
             async with aiohttp.ClientSession() as s:
-                async with s.get(self.SSL_CERT_URL) as resp:
+                async with s.get(self.SSL_CERT_URL, headers={"User-Agent": build_user_agent("sdk")}) as resp:
                     if resp.status != 200:
                         raise Exception(f"Failed to fetch SSL cert: {resp.status}")
                     cert_bytes = await resp.read()
@@ -473,7 +474,8 @@ class _ServerlessBase(Generic[R]):
         payload = {"id": endpoint.id, "api_key": self.api_key}
 
         async with self._session.post(
-            url, json=payload, timeout=aiohttp.ClientTimeout(total=30)
+            url, json=payload, headers={"User-Agent": build_user_agent("sdk")},
+            timeout=aiohttp.ClientTimeout(total=30),
         ) as resp:
             if resp.status != 200:
                 text = await resp.text()
@@ -505,6 +507,7 @@ class _ServerlessBase(Generic[R]):
         self, endpoint, session_id: int, session_auth: str, timeout: float = 10.0
     ):
         try:
+            _require_public_worker_url(session_auth.get("url"))
             result = await _make_request(
                 client=self,
                 url=session_auth.get("url"),
@@ -515,6 +518,7 @@ class _ServerlessBase(Generic[R]):
                 retries=1,
                 timeout=timeout,
                 stream=False,
+                allow_redirects=False,
             )
 
             if not result.get("ok"):
@@ -549,6 +553,7 @@ class _ServerlessBase(Generic[R]):
             self.logger.debug(
                 f"Attempting to end session {session.session_id} at {session.url}"
             )
+            _require_public_worker_url(session.url)
             result = await _make_request(
                 client=self,
                 url=session.url,
@@ -562,6 +567,7 @@ class _ServerlessBase(Generic[R]):
                 retries=1,
                 timeout=timeout,
                 stream=False,
+                allow_redirects=False,
             )
 
             if not result.get("ok"):
@@ -745,6 +751,7 @@ class _ServerlessBase(Generic[R]):
                     tracker.status = "In Progress"
                     tracker.start_time = time.time()
 
+                _require_public_worker_url(worker_url)
                 # Transport/JSON failures may raise; HTTP errors return ok=False.
                 try:
                     result = await _make_request(
@@ -758,6 +765,7 @@ class _ServerlessBase(Generic[R]):
                         timeout=worker_timeout,
                         stream=stream,
                         allow_non_json=True,
+                        allow_redirects=False,
                     )
                 except (
                     aiohttp.ClientConnectorError,

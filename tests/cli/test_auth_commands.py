@@ -10,25 +10,62 @@ import pytest
 from requests.exceptions import HTTPError
 
 
+AUDIT_LOG = {"ip_address": "1.2.3.4", "api_key_id": 1, "created_at": "2024-01-01", "api_route": "/test", "args": "{}"}
+
+
+def audit_logs_page(count, next_token=None):
+    return {"success": True, "audit_logs": [dict(AUDIT_LOG, id=i) for i in range(count)], "next_token": next_token}
+
+
 class TestShowAuditLogs:
     def test_show_audit_logs_raw(self, parse_argv, patch_get_client, mock_response):
-        patch_get_client.get.return_value = mock_response(200, [
-            {"ip_address": "1.2.3.4", "api_key_id": 1, "created_at": "2024-01-01", "api_route": "/test", "args": "{}"}
-        ])
+        patch_get_client.get.return_value = mock_response(200, audit_logs_page(1))
         args = parse_argv(["show", "audit-logs", "--raw"])
         result = args.func(args)
         patch_get_client.get.assert_called_once()
-        call_args = patch_get_client.get.call_args
-        assert "/audit_logs/" in call_args[0][0]
+        call = patch_get_client.get.call_args
+        assert call[0][0] == "/api/v1/audit_logs/"
+        assert call[1]["query_args"]["order_by"] == [{"col": "id", "dir": "desc"}]
+        assert result == [dict(AUDIT_LOG, id=0)]
 
     def test_show_audit_logs_display(self, parse_argv, patch_get_client, mock_response, capsys):
-        patch_get_client.get.return_value = mock_response(200, [
-            {"ip_address": "1.2.3.4", "api_key_id": 1, "created_at": "2024-01-01", "api_route": "/test", "args": "{}"}
-        ])
+        patch_get_client.get.return_value = mock_response(200, audit_logs_page(1))
         args = parse_argv(["show", "audit-logs"])
         args.func(args)
         captured = capsys.readouterr()
         assert "ip_address" in captured.out or "1.2.3.4" in captured.out
+
+    def test_show_audit_logs_follows_next_token(self, parse_argv, patch_get_client, mock_response):
+        sent = []
+
+        def get(path, query_args=None):
+            sent.append(dict(query_args))
+            return mock_response(200, audit_logs_page(2, "token-1") if len(sent) == 1 else audit_logs_page(1))
+
+        patch_get_client.get.side_effect = get
+        args = parse_argv(["show", "audit-logs", "--raw"])
+        result = args.func(args)
+        assert len(result) == 3
+        assert "after_token" not in sent[0]
+        assert sent[1]["after_token"] == "token-1"
+
+    def test_show_audit_logs_stops_at_2048_rows(self, parse_argv, patch_get_client, mock_response):
+        sent = []
+
+        def get(path, query_args=None):
+            sent.append(dict(query_args))
+            return mock_response(200, audit_logs_page(query_args["limit"], "more"))
+
+        patch_get_client.get.side_effect = get
+        args = parse_argv(["show", "audit-logs", "--raw"])
+        result = args.func(args)
+        assert len(result) == 2048
+        assert [page["limit"] for page in sent] == [1000, 1000, 48]
+
+    def test_show_audit_logs_empty(self, parse_argv, patch_get_client, mock_response):
+        patch_get_client.get.return_value = mock_response(200, {"success": False, "audit_logs": [], "next_token": None})
+        args = parse_argv(["show", "audit-logs", "--raw"])
+        assert args.func(args) == []
 
 
 class TestShowEnvVars:

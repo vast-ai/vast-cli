@@ -1,10 +1,15 @@
 """Auth, secrets, templates, scheduled jobs, and TFA API functions for the Vast.ai SDK."""
 
 
-def show_audit_logs(client):
-    """Display account's history of important actions.
+AUDIT_LOGS_PAGE_LIMIT = 1000
+AUDIT_LOGS_MAX_ROWS = 2048
 
-    GET /audit_logs/
+
+def show_audit_logs(client):
+    """Return the account's most recent audit log entries as a flat list, newest first.
+
+    Pages through GET /api/v1/audit_logs/, following ``next_token``, and stops
+    at 2048 entries.
 
     Args:
         client: VastClient instance.
@@ -12,9 +17,19 @@ def show_audit_logs(client):
     Returns:
         list: Audit log entries.
     """
-    r = client.get("/audit_logs/")
-    r.raise_for_status()
-    return r.json()
+    rows = []
+    params = {"order_by": [{"col": "id", "dir": "desc"}]}
+    while len(rows) < AUDIT_LOGS_MAX_ROWS:
+        params["limit"] = min(AUDIT_LOGS_PAGE_LIMIT, AUDIT_LOGS_MAX_ROWS - len(rows))
+        r = client.get("/api/v1/audit_logs/", query_args=params)
+        r.raise_for_status()
+        data = r.json()
+        rows.extend(data.get("audit_logs") or [])
+        next_token = data.get("next_token")
+        if not next_token:
+            break
+        params["after_token"] = next_token
+    return rows
 
 
 def show_env_vars(client):

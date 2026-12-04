@@ -79,3 +79,23 @@ class TestCreateApiKey:
         args = parse_argv(["create", "api-key", "--name", "c", "--permission_file", str(perms)])
         with pytest.raises(HTTPError):
             args.func(args)
+
+
+class TestCreateApiKeyLifetime:
+    def test_lifetime_is_sent_as_lifetime_sec(self, parse_argv, patch_get_client, mock_response, tmp_path):
+        perms = tmp_path / "perms.json"
+        perms.write_text('{"api": {"user_read": {}}}')
+        patch_get_client.post.return_value = mock_response(200, {"success": True, "id": 7, "key": "k", "expires_at": 1.0})
+        args = parse_argv(["create", "api-key", "--name", "ci", "--permission_file", str(perms), "--lifetime", "3600"])
+        args.func(args)
+        path, = patch_get_client.post.call_args[0]
+        assert "/auth/apikeys/" in path
+        assert patch_get_client.post.call_args.kwargs["json_data"] == {"name": "ci", "permissions": {"api": {"user_read": {}}}, "lifetime_sec": 3600}
+
+    def test_no_lifetime_sends_none(self, parse_argv, patch_get_client, mock_response, tmp_path):
+        perms = tmp_path / "perms.json"
+        perms.write_text('{"api": {}}')
+        patch_get_client.post.return_value = mock_response(200, {"success": True, "id": 7, "key": "k", "expires_at": None})
+        args = parse_argv(["create", "api-key", "--name", "ci", "--permission_file", str(perms)])
+        args.func(args)
+        assert "lifetime_sec" not in patch_get_client.post.call_args.kwargs["json_data"]

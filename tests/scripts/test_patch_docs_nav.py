@@ -190,6 +190,11 @@ def test_unrecognized_name_has_no_rule():
     # Serverless rules outrank the catch-all `instance` rule.
     ("show-endpt-instances", "Serverless", "the 'instance' -> Instances rule"),
     ("show-deployment-instances", "Serverless", "the 'instance' -> Instances rule"),
+    # CLI setup commands would otherwise fall through to DEFAULT_GROUP.
+    ("set-role", "Accounts", "DEFAULT_GROUP ('Instances')"),
+    ("update", "Accounts", "DEFAULT_GROUP ('Instances')"),
+    ("uninstall", "Accounts", "DEFAULT_GROUP ('Instances')"),
+    ("repl", "Accounts", "DEFAULT_GROUP ('Instances')"),
     # Scheduled jobs are Serverless, not Accounts.
     ("create-scheduled-job", "Serverless", "an 'Accounts' reading of scheduled jobs"),
     ("update-scheduled-job", "Serverless", "an 'Accounts' reading of scheduled jobs"),

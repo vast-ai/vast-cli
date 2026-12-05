@@ -4633,14 +4633,32 @@ def show__audit_logs(args):
     :param argparse.Namespace args: should supply all the command-line options
     :rtype:
     """
-    req_url = apiurl(args, "/audit_logs/")
-    r = http_get(args, req_url)
-    r.raise_for_status()
-    rows = r.json()
+    rows = _fetch_audit_logs_v1(args)
     if args.raw:
         return rows
     else:
         display_table(rows, audit_log_fields)
+
+
+def _fetch_audit_logs_v1(args):
+    """Fetch the most recent audit logs, newest first, via the paginated v1 endpoint.
+
+    Follows ``next_token`` and stops at 2048 entries.
+    """
+    max_rows = 2048
+    rows = []
+    params = {"order_by": [{"col": "id", "dir": "desc"}]}
+    while len(rows) < max_rows:
+        params["limit"] = min(1000, max_rows - len(rows))
+        r = http_get(args, apiurl(args, "/api/v1/audit_logs/", query_args=params))
+        r.raise_for_status()
+        data = r.json()
+        rows.extend(data.get("audit_logs") or [])
+        next_token = data.get("next_token")
+        if not next_token:
+            break
+        params["after_token"] = next_token
+    return rows
 
 def normalize_schedule_fields(job):
     """

@@ -144,8 +144,6 @@ benchmarks_displayable_fields = (
     ("type", "Type", "{}", None, True),
     ("template_hash", "Template", "{}", None, True),
     ("template_id", "Templ_ID", "{}", None, True),
-    ("contract_id", "contract", "{}", None, True),
-    ("image", "Image", "{}", None, True),
     ("last_update", "Date", "{}", lambda x: datetime.fromtimestamp(x, timezone.utc).strftime("%Y-%m-%d %H:%M"), True),
 )
 

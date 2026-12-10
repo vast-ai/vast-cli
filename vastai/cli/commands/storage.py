@@ -636,8 +636,8 @@ def cloud_volume_name(text):
     argument("instance_id", help="id of the instance", type=int),
     argument("volume", help="the cloud volume, CV.<id>", type=cloud_volume_name),
     argument("path", help="path of the volume in the instance, e.g. /data", type=str),
-    argument("--cloud-volume-cache-mib", help="(optional) Disk cache in MiB on the machine. Default 20480; 0 for no cache", type=int),
-    usage="vastai attach volume INSTANCE_ID CV.<id> PATH [--cloud-volume-cache-mib MIB]",
+    argument("--cloud-volume-cache", help="(optional) Disk cache in GB on the machine. Default 20; 0 for no cache", type=int),
+    usage="vastai attach volume INSTANCE_ID CV.<id> PATH [--cloud-volume-cache GB]",
     help="Attach a cloud volume to an instance",
     epilog=deindent("""
         Attaches the cloud volume to the instance at PATH, while it runs or at its next start.
@@ -650,7 +650,7 @@ def attach__volume(args):
     """Attach a cloud volume to an instance."""
     client = get_client(args)
     result = storage_api.attach_cloud_volume(client, args.instance_id, args.volume, args.path,
-                                             cache_mib=args.cloud_volume_cache_mib)
+                                             cache=args.cloud_volume_cache)
     if args.raw:
         return result
     else:
@@ -664,7 +664,7 @@ def attach__volume(args):
     help="Detach a cloud volume from an instance",
     epilog=deindent("""
         Removes the cloud volume from the instance at once; its path shows an empty folder.
-        A process with a file open on it can use that file until it closes it.
+        A process with a file open on it can use that file for up to 2 minutes.
     """),
 )
 def detach__volume(args):

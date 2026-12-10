@@ -313,15 +313,15 @@ def delete_cloud_volume(client, id):
     return r.json()
 
 
-def attach_cloud_volume(client, instance_id, volume, path, cache_mib=None):
+def attach_cloud_volume(client, instance_id, volume, path, cache=None):
     """Attach a cloud volume to an instance at path: PUT /instances/<id>/volumes/.
 
-    The volume is mounted while the instance runs, or at its next start.
+    The volume is mounted while the instance runs, or at its next start. The cache size is in GB.
     """
     json_blob = {"volume": volume, "path": path}
 
-    if cache_mib is not None:
-        json_blob["cloud_volume_cache_mib"] = cache_mib
+    if cache is not None:
+        json_blob["cloud_volume_cache"] = cache
 
     r = client.put(f"/instances/{instance_id}/volumes/", json_data=json_blob)
     r.raise_for_status()

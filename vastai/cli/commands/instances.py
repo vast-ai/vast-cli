@@ -110,8 +110,8 @@ def create_instance_impl(id, args):
         print(json_blob)
 
     client = get_client(args)
-    if getattr(args, "cloud_volume_cache_mib", None) is not None:
-        json_blob["cloud_volume_cache_mib"] = args.cloud_volume_cache_mib
+    if getattr(args, "cloud_volume_cache", None) is not None:
+        json_blob["cloud_volume_cache"] = args.cloud_volume_cache
 
     rj = instances_api.create_instance_from_payload(client, id, json_blob)
 
@@ -150,7 +150,7 @@ _create_instance_args = [
     argument("--volume-size", help="Size of the volume to create in GB. Only usable with --create-volume (default 15GB)", type=int),
     argument("--mount-path", help="The path to the volume from within the new instance container. e.g. /root/volume", type=str),
     argument("--volume-label", help="(optional) A name to give the new volume. Only usable with --create-volume", type=str),
-    argument("--cloud-volume-cache-mib", help="(optional) Disk cache in MiB for each cloud volume mounted with --env '-v CV.<id>:/path'. Default 20480; 0 for no cache", type=int),
+    argument("--cloud-volume-cache", help="(optional) Disk cache in GB for each cloud volume mounted with --env '-v CV.<id>:/path'. Default 20; 0 for no cache", type=int),
 ]
 
 @parser.command(

@@ -636,7 +636,7 @@ def cloud_volume_name(text):
     argument("instance_id", help="id of the instance", type=int),
     argument("volume", help="the cloud volume, CV.<id>", type=cloud_volume_name),
     argument("path", help="path of the volume in the instance, e.g. /data", type=str),
-    argument("--cloud-volume-cache", help="(optional) Disk cache in GB on the machine. Default 20; 0 for no cache", type=int),
+    argument("--cloud-volume-cache", help="(optional) Disk cache in GB on the machine. Default: the cache the volume is mounted with there, else 20; 0 for no cache", type=int),
     usage="vastai attach volume INSTANCE_ID CV.<id> PATH [--cloud-volume-cache GB]",
     help="Attach a cloud volume to an instance",
     epilog=deindent("""
@@ -664,7 +664,8 @@ def attach__volume(args):
     help="Detach a cloud volume from an instance",
     epilog=deindent("""
         Removes the cloud volume from the instance at once; its path shows an empty folder.
-        A process with a file open on it can use that file for up to 2 minutes.
+        A process with a file open on it can use that file for up to 2 minutes, unless another instance on the
+        machine still uses the volume.
     """),
 )
 def detach__volume(args):

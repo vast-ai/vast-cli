@@ -1,5 +1,6 @@
 """CLI commands for managing volumes, storage, copies, and cloud sync."""
 
+import argparse
 import json
 import os
 import time
@@ -619,6 +620,61 @@ def delete__cloud_volume(args):
         return result
     else:
         print("Deleted. {}".format(result))
+
+
+def cloud_volume_name(text):
+    """CV.<id> or the bare id, as the API takes it."""
+    digits = text[3:] if text.upper().startswith("CV.") else text
+
+    if not digits.isdigit():
+        raise argparse.ArgumentTypeError(f"not a cloud volume: {text} (expected CV.<id>)")
+
+    return f"CV.{int(digits)}"
+
+
+@parser.command(
+    argument("instance_id", help="id of the instance", type=int),
+    argument("volume", help="the cloud volume, CV.<id>", type=cloud_volume_name),
+    argument("path", help="path of the volume in the instance, e.g. /data", type=str),
+    argument("--cloud-volume-cache-mib", help="(optional) Disk cache in MiB on the machine. Default 20480; 0 for no cache", type=int),
+    usage="vastai attach volume INSTANCE_ID CV.<id> PATH [--cloud-volume-cache-mib MIB]",
+    help="Attach a cloud volume to an instance",
+    epilog=deindent("""
+        Attaches the cloud volume to the instance at PATH, while it runs or at its next start.
+        PATH must not exist in the container, unless it is the path of a cloud volume given at create.
+        A new path is a symlink to /.vast-cv/cv<id>. Each cloud volume takes 512 MiB of the instance memory.
+        Not available on VM instances.
+    """),
+)
+def attach__volume(args):
+    """Attach a cloud volume to an instance."""
+    client = get_client(args)
+    result = storage_api.attach_cloud_volume(client, args.instance_id, args.volume, args.path,
+                                             cache_mib=args.cloud_volume_cache_mib)
+    if args.raw:
+        return result
+    else:
+        print(result.get("msg", result))
+
+
+@parser.command(
+    argument("instance_id", help="id of the instance", type=int),
+    argument("volume", help="the cloud volume, CV.<id>", type=cloud_volume_name),
+    usage="vastai detach volume INSTANCE_ID CV.<id>",
+    help="Detach a cloud volume from an instance",
+    epilog=deindent("""
+        Removes the cloud volume from the instance at once; its path shows an empty folder.
+        A process with a file open on it can use that file until it closes it.
+    """),
+)
+def detach__volume(args):
+    """Detach a cloud volume from an instance."""
+    client = get_client(args)
+    result = storage_api.detach_cloud_volume(client, args.instance_id, args.volume)
+    if args.raw:
+        return result
+    else:
+        print(result.get("msg", result))
 
 
 @parser.command(

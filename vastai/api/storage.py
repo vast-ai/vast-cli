@@ -313,6 +313,28 @@ def delete_cloud_volume(client, id):
     return r.json()
 
 
+def attach_cloud_volume(client, instance_id, volume, path, cache_mib=None):
+    """Attach a cloud volume to an instance at path: PUT /instances/<id>/volumes/.
+
+    The volume is mounted while the instance runs, or at its next start.
+    """
+    json_blob = {"volume": volume, "path": path}
+
+    if cache_mib is not None:
+        json_blob["cloud_volume_cache_mib"] = cache_mib
+
+    r = client.put(f"/instances/{instance_id}/volumes/", json_data=json_blob)
+    r.raise_for_status()
+    return r.json()
+
+
+def detach_cloud_volume(client, instance_id, volume):
+    """Detach a cloud volume from an instance: DELETE /instances/<id>/volumes/<volume>/."""
+    r = client.delete(f"/instances/{instance_id}/volumes/{volume}/")
+    r.raise_for_status()
+    return r.json()
+
+
 def delete_volume(client, id):
     """Delete a volume.
 

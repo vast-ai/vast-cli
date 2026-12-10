@@ -342,6 +342,7 @@ user_fields = (
     ("password_resettable", "Pwd Resettable", "{}", None, True),
     ("paypal_email", "Paypal Email", "{}", None, True),
     ("ssh_key", "Ssh Key", "{}", None, True),
+    ("total_spend", "Total Spend", "{:0.2f}", None, True),
     ("user", "User", "{}", None, True),
     ("username", "Username", "{}", None, True)
 )

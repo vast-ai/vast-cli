@@ -150,7 +150,7 @@ _create_instance_args = [
     argument("--volume-size", help="Size of the volume to create in GB. Only usable with --create-volume (default 15GB)", type=int),
     argument("--mount-path", help="The path to the volume from within the new instance container. e.g. /root/volume", type=str),
     argument("--volume-label", help="(optional) A name to give the new volume. Only usable with --create-volume", type=str),
-    argument("--cloud-volume-cache", help="(optional) Disk cache in GB for each cloud volume mounted with --env '-v CV.<id>:/path'. Default: the cache the volume is mounted with on that machine, else 20; 0 for no cache", type=int),
+    argument("--cloud-volume-cache", help="(optional) Disk cache in GB for the cloud volume mounted with --env '-v CV.<id>:/path'. Default: the cache the volume is mounted with on that machine, else 20; 0 for no cache", type=int),
 ]
 
 @parser.command(

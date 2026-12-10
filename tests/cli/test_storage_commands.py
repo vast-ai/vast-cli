@@ -35,6 +35,15 @@ class TestShowVolumes:
             assert column not in out
 
 
+class TestDetachVolume:
+    def test_detach_volume_takes_only_the_instance(self, parse_argv, patch_get_client, mock_response):
+        patch_get_client.delete.return_value = mock_response(200, {"success": True, "msg": "Cloud volume CV.7 is detaching."})
+        args = parse_argv(["detach", "volume", "12", "--raw"])
+        result = args.func(args)
+        patch_get_client.delete.assert_called_once_with("/instances/12/volumes/")
+        assert result["msg"] == "Cloud volume CV.7 is detaching."
+
+
 class TestShowConnections:
     def test_show_connections_raw(self, parse_argv, patch_get_client, mock_response):
         patch_get_client.get.return_value = mock_response(200, [

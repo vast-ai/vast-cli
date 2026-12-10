@@ -328,9 +328,9 @@ def attach_cloud_volume(client, instance_id, volume, path, cache=None):
     return r.json()
 
 
-def detach_cloud_volume(client, instance_id, volume):
-    """Detach a cloud volume from an instance: DELETE /instances/<id>/volumes/<volume>/."""
-    r = client.delete(f"/instances/{instance_id}/volumes/{volume}/")
+def detach_cloud_volume(client, instance_id):
+    """Detach the cloud volume of an instance: DELETE /instances/<id>/volumes/."""
+    r = client.delete(f"/instances/{instance_id}/volumes/")
     r.raise_for_status()
     return r.json()
 

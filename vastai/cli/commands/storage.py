@@ -642,7 +642,8 @@ def cloud_volume_name(text):
     epilog=deindent("""
         Attaches the cloud volume to the instance at PATH, while it runs or at its next start.
         PATH must not exist in the container, unless it is the path of a cloud volume given at create.
-        A new path is a symlink to /.vast-cv/cv<id>. Each cloud volume takes 512 MiB of the instance memory.
+        A new path is a symlink to /.vast-cv/cv<id>. The cloud volume takes 512 MiB of the instance memory.
+        An instance can have one cloud volume; detach it before attaching another.
         Not available on VM instances.
     """),
 )
@@ -659,19 +660,19 @@ def attach__volume(args):
 
 @parser.command(
     argument("instance_id", help="id of the instance", type=int),
-    argument("volume", help="the cloud volume, CV.<id>", type=cloud_volume_name),
-    usage="vastai detach volume INSTANCE_ID CV.<id>",
-    help="Detach a cloud volume from an instance",
+    usage="vastai detach volume INSTANCE_ID",
+    help="Detach the cloud volume of an instance",
     epilog=deindent("""
+        An instance has at most one cloud volume, so the instance id is enough.
         Removes the cloud volume from the instance at once; its path shows an empty folder.
         A process with a file open on it can use that file for up to 2 minutes, unless another instance on the
         machine still uses the volume.
     """),
 )
 def detach__volume(args):
-    """Detach a cloud volume from an instance."""
+    """Detach the cloud volume of an instance."""
     client = get_client(args)
-    result = storage_api.detach_cloud_volume(client, args.instance_id, args.volume)
+    result = storage_api.detach_cloud_volume(client, args.instance_id)
     if args.raw:
         return result
     else:

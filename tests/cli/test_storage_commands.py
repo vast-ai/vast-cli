@@ -18,6 +18,22 @@ class TestShowVolumes:
         call_args = patch_get_client.get.call_args
         assert "/volumes" in call_args[0][0]
 
+    def test_show_volumes_gives_cloud_volumes_their_own_columns(self, parse_argv, patch_get_client, mock_response,
+                                                                capsys):
+        import time
+        patch_get_client.get.return_value = mock_response(200, {
+            "volumes": [
+                {"id": 7, "name": "CV.7", "label": "models", "type": "cloud", "status": "attached",
+                 "region": "US", "disk_space": 1.5, "start_date": time.time() - 3600, "instances": [12]}
+            ]
+        })
+        args = parse_argv(["show", "volumes", "-t", "cloud", "--no-color"])
+        args.func(args)
+        out = capsys.readouterr().out
+        assert "CV.7" in out and "Region" in out and "US" in out
+        for column in ("Cluster ID", "Disk Name", "NV Driver", "mach_id", "host_id"):
+            assert column not in out
+
 
 class TestShowConnections:
     def test_show_connections_raw(self, parse_argv, patch_get_client, mock_response):

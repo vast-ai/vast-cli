@@ -143,7 +143,6 @@ nw_vol_displayable_fields = (
     ("duration", "Max_Days", "{:0.1f}", lambda x: x / (24.0 * 60.0 * 60.0), True),
     ("verification", "status", "{}", None, True),
     ("host_id", "host_id", "{}", None, True),
-    ("cluster_id", "cluster_id", "{}", None, True),
     ("geolocation", "country", "{}", None, True),
     ("nw_disk_min_bw", "Min BW MiB/s", "{}", None, True),
     ("nw_disk_max_bw", "Max BW MiB/s", "{}", None, True),
@@ -238,7 +237,6 @@ instance_backup_file_fields = (
 
 volume_fields = (
     ("id", "ID", "{}", None, True),
-    ("cluster_id", "Cluster ID", "{}", None, True),
     ("label", "Name", "{}", None, True),
     ("disk_space", "Disk", "{:.0f}", None, True),
     ("status", "status", "{}", None, True),
@@ -253,6 +251,17 @@ volume_fields = (
     ("host_id", "host_id", "{}", None, True),
     ("geolocation", "country", "{}", None, True),
     ("instances", "instances","{}", None, True)
+)
+
+# A cloud volume has no machine of its own, so it shows none of the machine columns.
+cloud_volume_fields = (
+    ("name", "ID", "{}", None, True),
+    ("label", "Name", "{}", None, True),
+    ("status", "Status", "{}", None, True),
+    ("region", "Region", "{}", None, True),
+    ("disk_space", "Size (GB)", "{:.2f}", None, False),
+    ("duration", "Age (hours)", "{:0.2f}", lambda x: x/(3600.0), False),
+    ("instances", "Instances", "{}", None, True),
 )
 
 # These fields are displayed when you do 'show machines'

@@ -10,7 +10,7 @@ from urllib.parse import quote, urlparse
 from vastai.cli.parser import argument
 from vastai.cli.display import (
     display_table, vol_displayable_fields, nw_vol_displayable_fields,
-    volume_fields, connection_fields, deindent,
+    volume_fields, cloud_volume_fields, connection_fields, deindent,
     instance_backup_fields, instance_backup_file_fields,
 )
 from vastai.cli.display import strip_strings
@@ -744,8 +744,20 @@ def show__volumes(args):
             row[k] = strip_strings(v)
     if args.raw:
         return processed
-    else:
-        display_table(processed, volume_fields, replace_spaces=False)
+
+    cloud = [row for row in processed if row.get("type") == "cloud"]
+    other = [row for row in processed if row.get("type") != "cloud"]
+    show_cloud = bool(cloud) or args.type == "cloud"
+    show_other = bool(other) or not show_cloud
+
+    if show_other:
+        display_table(other, volume_fields, replace_spaces=False)
+
+    if show_other and show_cloud:
+        print()
+
+    if show_cloud:
+        display_table(cloud, cloud_volume_fields, replace_spaces=False)
 
 
 # ---------------------------------------------------------------------------

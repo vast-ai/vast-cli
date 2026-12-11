@@ -77,6 +77,10 @@ class TestGpuLocations:
         got = self._run(parse_argv, patch_get_client, mock_response, capsys, "--rented", "true")
         assert [l["num_gpus"] for l in got] == [1, 8]
 
+    def test_a_row_without_state_still_reports_one(self, parse_argv, patch_get_client, mock_response, capsys):
+        got = self._run(parse_argv, patch_get_client, mock_response, capsys)
+        assert [l["state"] for l in got] == ["rented", "available", "unavailable", "rented"]
+
 
 class TestOldNames:
     def test_old_name_still_runs_and_prints_a_notice(self, parse_argv, patch_get_client, mock_response, capsys):

@@ -124,11 +124,17 @@ SENSITIVE_BODY_KEYS = ("docker_login_pass", "image_login", "api_key", "password"
 
 
 def redact_body(json_data):
-    """Mask credential values so --explain never prints a password."""
-    if not isinstance(json_data, dict):
-        return json_data
-    return {k: ("<redacted>" if k in SENSITIVE_BODY_KEYS and v else v)
-            for k, v in json_data.items()}
+    """Mask credential values so --explain never prints a password.
+
+    A scheduled job carries the request it will replay under request_body, so a credential
+    can sit at any depth.
+    """
+    if isinstance(json_data, dict):
+        return {k: ("<redacted>" if k in SENSITIVE_BODY_KEYS and v else redact_body(v))
+                for k, v in json_data.items()}
+    if isinstance(json_data, list):
+        return [redact_body(v) for v in json_data]
+    return json_data
 
 
 class VastClient:

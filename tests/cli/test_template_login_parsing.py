@@ -56,6 +56,11 @@ def test_no_login_sends_no_registry_fields():
     assert "docker_login_pass" not in fields
 
 
+def test_a_nested_password_is_masked_too():
+    body = redact_body({"request_body": {"template": [{"docker_login_pass": "secret"}]}})
+    assert body["request_body"]["template"][0]["docker_login_pass"] == "<redacted>"
+
+
 def test_explain_output_masks_the_password():
     body = redact_body({"name": "t", "docker_login_user": "bob", "docker_login_pass": "secret"})
     assert body["docker_login_pass"] == "<redacted>"

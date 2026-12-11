@@ -1,4 +1,5 @@
 """Search offers, templates, benchmarks, volumes, and invoices."""
+import shlex
 from typing import Optional
 
 from vastai.api.billing import show_user
@@ -232,6 +233,54 @@ def search_invoices(client: VastClient, query: dict = None) -> list:
     return r.json()
 
 
+LOGIN_FLAGS = {"-u": "docker_login_user", "--username": "docker_login_user",
+               "-p": "docker_login_pass", "--password": "docker_login_pass"}
+
+LOGIN_USAGE = "--login must look like '-u USER -p PASSWORD [REGISTRY]'"
+
+
+def parse_docker_login(login: str) -> dict:
+    """Split a ``-u USER -p PASSWORD [REGISTRY]`` login string into template fields.
+
+    Args:
+        login: The raw --login string.
+
+    Returns:
+        docker_login_user, docker_login_pass and docker_login_repo.
+
+    A value that starts with a dash has to be written ``--password=VALUE``, since a bare
+    flag after ``-p`` is a typo far more often than it is the password itself.
+
+    Raises:
+        ValueError: if either credential is missing, so a half-parsed login is never sent
+            as a partial credential the server would pair with another registry.
+    """
+    tokens = shlex.split(login)
+    fields, positional = {}, []
+    while tokens:
+        token = tokens.pop(0)
+        flag, equals, inline_value = token.partition("=") if token.startswith("--") else (token, "", "")
+        field = LOGIN_FLAGS.get(flag)
+        if field is None:
+            if not token or token.startswith("-"):
+                raise ValueError(f"{LOGIN_USAGE} (empty or unsupported registry argument)")
+            positional.append(token)
+        elif equals:
+            fields[field] = inline_value
+        elif tokens and tokens[0].partition("=")[0] not in LOGIN_FLAGS:
+            fields[field] = tokens.pop(0)
+        else:
+            long_flag = "--password" if field == "docker_login_pass" else "--username"
+            raise ValueError(f"{LOGIN_USAGE} ({flag} has no value; write {long_flag}=VALUE "
+                             "if the value itself starts with a dash)")
+    if not fields.get("docker_login_user") or not fields.get("docker_login_pass"):
+        raise ValueError(LOGIN_USAGE)
+    if len(positional) > 1:
+        raise ValueError(f"{LOGIN_USAGE} (expected one registry, got {len(positional)})")
+    fields["docker_login_repo"] = positional[0] if positional else "docker.io"
+    return fields
+
+
 def template_fields_from_flags(*, ssh: bool = False, jupyter: bool = False,
                                direct: bool = False, jupyter_lab: bool = False,
                                login: Optional[str] = None,
@@ -260,7 +309,7 @@ def template_fields_from_flags(*, ssh: bool = False, jupyter: bool = False,
         "use_ssh": ssh or jupyter,
         "use_jupyter_lab": jupyter_lab,
         "runtype": "jupyter" if jupyter else ("ssh" if ssh else "args"),
-        "docker_login_repo": login.split(" ")[0] if login else None,
+        **(parse_docker_login(login) if login else {"docker_login_repo": None}),
         "extra_filters": parse_query(search_params, default_search_query,
                                      offers_fields, offers_alias, offers_mult),
         "readme_visible": not hide_readme,
@@ -277,7 +326,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
                     docker_login_repo: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
-                    private: bool = True) -> dict:
+                    private: bool = True, docker_login_user: str = None,
+                    docker_login_pass: str = None) -> dict:
     """Create a new template.
 
     Args:
@@ -296,6 +346,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
         use_ssh: Supports ssh.
         jupyter_dir: Jupyter directory.
         docker_login_repo: Docker login repository.
+        docker_login_user: Docker registry username.
+        docker_login_pass: Docker registry password or token.
         extra_filters: Search offer filters dict.
         disk_space: Recommended disk space.
         readme: Readme string.
@@ -321,6 +373,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
         "use_ssh": use_ssh,
         "jupyter_dir": jupyter_dir,
         "docker_login_repo": docker_login_repo,
+        "docker_login_user": docker_login_user,
+        "docker_login_pass": docker_login_pass,
         "extra_filters": extra_filters or {},
         "recommended_disk_space": disk_space,
         "readme": readme,
@@ -342,7 +396,8 @@ def update_template(client: VastClient, hash_id: str, name: str = None,
                     docker_login_repo: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
-                    private: bool = True) -> dict:
+                    private: bool = True, docker_login_user: str = None,
+                    docker_login_pass: str = None) -> dict:
     """Update an existing template.
 
     Resolves the template's numeric id from its hash_id first; the v1 update
@@ -377,6 +432,8 @@ def update_template(client: VastClient, hash_id: str, name: str = None,
         "use_ssh": use_ssh,
         "jupyter_dir": jupyter_dir,
         "docker_login_repo": docker_login_repo,
+        "docker_login_user": docker_login_user,
+        "docker_login_pass": docker_login_pass,
         "extra_filters": extra_filters or {},
         "recommended_disk_space": disk_space,
         "readme": readme,

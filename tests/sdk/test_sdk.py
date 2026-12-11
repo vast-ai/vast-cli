@@ -322,10 +322,18 @@ class TestCreateTemplate:
             assert kw["use_ssh"] is False
             assert kw["jup_direct"] is False
 
-    def test_login_extracts_repo(self, sdk):
+    def test_login_sends_the_whole_credential(self, sdk):
         with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:
-            sdk.create_template(image="test", login="docker.io/myrepo user pass")
-            assert mock.call_args.kwargs["docker_login_repo"] == "docker.io/myrepo"
+            sdk.create_template(image="test", login="-u myuser -p mytoken docker.io/myrepo")
+            kw = mock.call_args.kwargs
+            assert kw["docker_login_repo"] == "docker.io/myrepo"
+            assert kw["docker_login_user"] == "myuser"
+            assert kw["docker_login_pass"] == "mytoken"
+
+    def test_a_login_without_a_password_is_refused(self, sdk):
+        with patch("vastai.api.offers.create_template", return_value={"success": True}):
+            with pytest.raises(ValueError):
+                sdk.create_template(image="test", login="docker.io/myrepo user pass")
 
     def test_public_and_hide_readme(self, sdk):
         with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:

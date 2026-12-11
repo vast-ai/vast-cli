@@ -1,4 +1,5 @@
 """Search offers, templates, benchmarks, volumes, and invoices."""
+import shlex
 from typing import Optional
 
 from vastai.api.billing import show_user
@@ -232,6 +233,44 @@ def search_invoices(client: VastClient, query: dict = None) -> list:
     return r.json()
 
 
+LOGIN_FLAGS = {"-u": "docker_login_user", "--username": "docker_login_user",
+               "-p": "docker_login_pass", "--password": "docker_login_pass"}
+
+LOGIN_USAGE = "--login must look like '-u USER -p PASSWORD [REGISTRY]'"
+
+
+def parse_docker_login(login: str) -> dict:
+    """Split a ``-u USER -p PASSWORD [REGISTRY]`` login string into template fields.
+
+    Args:
+        login: The raw --login string.
+
+    Returns:
+        docker_login_user, docker_login_pass and docker_login_repo.
+
+    Raises:
+        ValueError: if either credential is missing, so a half-parsed login is never sent
+            as a partial credential the server would pair with another registry.
+    """
+    tokens = shlex.split(login)
+    fields, positional = {}, []
+    while tokens:
+        token = tokens.pop(0)
+        field = LOGIN_FLAGS.get(token)
+        if field is None:
+            positional.append(token)
+        elif tokens:
+            fields[field] = tokens.pop(0)
+        else:
+            raise ValueError(f"{LOGIN_USAGE} ({token} has no value)")
+    if not fields.get("docker_login_user") or not fields.get("docker_login_pass"):
+        raise ValueError(LOGIN_USAGE)
+    if len(positional) > 1:
+        raise ValueError(f"{LOGIN_USAGE} (expected one registry, got {len(positional)})")
+    fields["docker_login_repo"] = positional[0] if positional else "docker.io"
+    return fields
+
+
 def template_fields_from_flags(*, ssh: bool = False, jupyter: bool = False,
                                direct: bool = False, jupyter_lab: bool = False,
                                login: Optional[str] = None,
@@ -260,7 +299,7 @@ def template_fields_from_flags(*, ssh: bool = False, jupyter: bool = False,
         "use_ssh": ssh or jupyter,
         "use_jupyter_lab": jupyter_lab,
         "runtype": "jupyter" if jupyter else ("ssh" if ssh else "args"),
-        "docker_login_repo": login.split(" ")[0] if login else None,
+        **(parse_docker_login(login) if login else {"docker_login_repo": None}),
         "extra_filters": parse_query(search_params, default_search_query,
                                      offers_fields, offers_alias, offers_mult),
         "readme_visible": not hide_readme,
@@ -274,7 +313,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
                     jup_direct: bool = False, ssh_direct: bool = False,
                     use_jupyter_lab: bool = False, runtype: str = "args",
                     use_ssh: bool = False, jupyter_dir: str = None,
-                    docker_login_repo: str = None, extra_filters: dict = None,
+                    docker_login_repo: str = None, docker_login_user: str = None,
+                    docker_login_pass: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
                     private: bool = True) -> dict:
@@ -321,6 +361,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
         "use_ssh": use_ssh,
         "jupyter_dir": jupyter_dir,
         "docker_login_repo": docker_login_repo,
+        "docker_login_user": docker_login_user,
+        "docker_login_pass": docker_login_pass,
         "extra_filters": extra_filters or {},
         "recommended_disk_space": disk_space,
         "readme": readme,
@@ -339,7 +381,8 @@ def update_template(client: VastClient, hash_id: str, name: str = None,
                     jup_direct: bool = False, ssh_direct: bool = False,
                     use_jupyter_lab: bool = False, runtype: str = "args",
                     use_ssh: bool = False, jupyter_dir: str = None,
-                    docker_login_repo: str = None, extra_filters: dict = None,
+                    docker_login_repo: str = None, docker_login_user: str = None,
+                    docker_login_pass: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
                     private: bool = True) -> dict:
@@ -377,6 +420,8 @@ def update_template(client: VastClient, hash_id: str, name: str = None,
         "use_ssh": use_ssh,
         "jupyter_dir": jupyter_dir,
         "docker_login_repo": docker_login_repo,
+        "docker_login_user": docker_login_user,
+        "docker_login_pass": docker_login_pass,
         "extra_filters": extra_filters or {},
         "recommended_disk_space": disk_space,
         "readme": readme,

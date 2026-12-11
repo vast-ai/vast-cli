@@ -498,13 +498,17 @@ def search__invoices(args):
 )
 def create__template(args):
     """Create a new template."""
-    fields = offers_api.template_fields_from_flags(
-        ssh=args.ssh, jupyter=args.jupyter, direct=args.direct,
-        jupyter_lab=args.jupyter_lab, login=args.login,
-        hide_readme=args.hide_readme, public=args.public,
-        search_params=args.search_params, no_default=args.no_default,
-        always_default=True,
-    )
+    try:
+        fields = offers_api.template_fields_from_flags(
+            ssh=args.ssh, jupyter=args.jupyter, direct=args.direct,
+            jupyter_lab=args.jupyter_lab, login=args.login,
+            hide_readme=args.hide_readme, public=args.public,
+            search_params=args.search_params, no_default=args.no_default,
+            always_default=True,
+        )
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        raise SystemExit(1)
     extra_filters = fields["extra_filters"]
 
     if args.explain:
@@ -562,13 +566,17 @@ def create__template(args):
 )
 def update__template(args):
     """Update an existing template."""
-    fields = offers_api.template_fields_from_flags(
-        ssh=args.ssh, jupyter=args.jupyter, direct=args.direct,
-        jupyter_lab=args.jupyter_lab, login=args.login,
-        hide_readme=args.hide_readme, public=args.public,
-        search_params=args.search_params, no_default=args.no_default,
-        always_default=True,
-    )
+    try:
+        fields = offers_api.template_fields_from_flags(
+            ssh=args.ssh, jupyter=args.jupyter, direct=args.direct,
+            jupyter_lab=args.jupyter_lab, login=args.login,
+            hide_readme=args.hide_readme, public=args.public,
+            search_params=args.search_params, no_default=args.no_default,
+            always_default=True,
+        )
+    except ValueError as e:
+        print(f"ERROR: {e}")
+        raise SystemExit(1)
     extra_filters = fields["extra_filters"]
 
     if args.explain:

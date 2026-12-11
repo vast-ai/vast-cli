@@ -120,6 +120,17 @@ def in_vast_domain(host: str) -> bool:
     return host == VAST_DOMAIN or host.endswith("." + VAST_DOMAIN)
 
 
+SENSITIVE_BODY_KEYS = ("docker_login_pass", "image_login", "api_key", "password")
+
+
+def redact_body(json_data):
+    """Mask credential values so --explain never prints a password."""
+    if not isinstance(json_data, dict):
+        return json_data
+    return {k: ("<redacted>" if k in SENSITIVE_BODY_KEYS and v else v)
+            for k, v in json_data.items()}
+
+
 class VastClient:
     """HTTP client for Vast.ai API requests."""
 
@@ -188,7 +199,7 @@ class VastClient:
                 print(f"\n{INFO}  Prepared Request:")
                 print(f"{prep.method} {prep.url}")
                 print(f"Headers: {json.dumps(headers, indent=1)}")
-                print(f"Body: {json.dumps(json_data, indent=1)}" + "\n" + "_" * 100 + "\n")
+                print(f"Body: {json.dumps(redact_body(json_data), indent=1)}" + "\n" + "_" * 100 + "\n")
 
             if self.curl:
                 print("\n" + as_curl_command(prep) + "\n")

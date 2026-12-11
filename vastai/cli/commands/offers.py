@@ -495,7 +495,7 @@ def search__invoices(args):
     argument("--public", help="make template available to public", action="store_true"),
     usage="vastai create template",
     help="Create a new template",
-    epilog=deindent("""
+    epilog=deindent(r"""
         Create a template that can be used to create instances with.
 
         Examples:

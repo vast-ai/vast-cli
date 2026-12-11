@@ -470,28 +470,45 @@ def search__invoices(args):
 # ---------------------------------------------------------------------------
 
 @parser.command(
-    argument("--name", help="name of the template", type=str),
+    argument("--name", help="name of the template (required)", type=str),
     argument("--image", help="docker container image to launch", type=str),
-    argument("--image_tag", help="docker image tag", type=str),
+    argument("--image_tag", help="docker image tag (can also be appended to the end of the image name)", type=str),
     argument("--href", help="link you want to provide", type=str),
     argument("--repo", help="link to repository", type=str),
-    argument("--login", help="docker login arguments for private repo authentication, surround with ''", type=str),
+    argument("--login", help="registry credentials, as '-u USER -p PASSWORD [REGISTRY]'. REGISTRY defaults to docker.io", type=str),
     argument("--env", help="Contents of the 'Docker options' field", type=str),
     argument("--ssh", help="Launch as an ssh instance type", action="store_true"),
     argument("--jupyter", help="Launch as a jupyter instance instead of an ssh instance", action="store_true"),
     argument("--direct", help="Use (faster) direct connections for jupyter & ssh", action="store_true"),
-    argument("--jupyter-dir", help="For runtype 'jupyter', directory in instance to use to launch jupyter", type=str),
+    argument("--jupyter-dir", help="For runtype 'jupyter', directory in instance to use to launch jupyter. Defaults to the image's working directory", type=str),
     argument("--jupyter-lab", help="For runtype 'jupyter', Launch instance with jupyter lab", action="store_true"),
     argument("--onstart-cmd", help="contents of onstart script as single argument", type=str),
     argument("--search_params", help="search offers filters", type=str),
     argument("-n", "--no-default", action="store_true", help="Disable default search param query args"),
-    argument("--disk_space", help="disk storage space, in GB", type=str),
+    argument("--disk_space", help="disk storage space, in GB", type=float),
     argument("--readme", help="readme string", type=str),
     argument("--hide-readme", help="hide the readme from users", action="store_true"),
     argument("--desc", help="description string", type=str),
     argument("--public", help="make template available to public", action="store_true"),
     usage="vastai create template",
     help="Create a new template",
+    epilog=deindent(r"""
+        Create a template that can be used to create instances with.
+
+        Examples:
+
+        vastai create template --name "tgi-llama2-7B-quantized" \
+          --image "ghcr.io/huggingface/text-generation-inference:1.0.3" \
+          --env "-p 3000:3000 -e MODEL_ARGS='--model-id TheBloke/Llama-2-7B-chat-GPTQ --quantize gptq'" \
+          --onstart-cmd 'wget -O - https://raw.githubusercontent.com/vast-ai/vast-pyworker/main/scripts/launch_tgi.sh | bash' \
+          --search_params "gpu_ram>=23 num_gpus=1 gpu_name=RTX_3090 inet_down>128 direct_port_count>3 disk_space>=192 driver_version>=535086005 rented=False" \
+          --disk_space 8.0 --ssh --direct
+
+        vastai create template --name "private-trainer" \
+          --image "ghcr.io/acme/trainer" --image_tag "v1.4" \
+          --login '-u acme-ci -p ghp_YOUR_TOKEN ghcr.io' \
+          --disk_space 64.0 --ssh --direct
+    """),
 )
 def create__template(args):
     """Create a new template."""
@@ -530,22 +547,22 @@ def create__template(args):
 
 @parser.command(
     argument("HASH_ID", help="hash id of the template", type=str),
-    argument("--name", help="name of the template", type=str),
+    argument("--name", help="name of the template (required)", type=str),
     argument("--image", help="docker container image to launch", type=str),
-    argument("--image_tag", help="docker image tag", type=str),
+    argument("--image_tag", help="docker image tag (can also be appended to the end of the image name)", type=str),
     argument("--href", help="link you want to provide", type=str),
     argument("--repo", help="link to repository", type=str),
-    argument("--login", help="docker login arguments for private repo authentication, surround with ''", type=str),
+    argument("--login", help="registry credentials, as '-u USER -p PASSWORD [REGISTRY]'. REGISTRY defaults to docker.io", type=str),
     argument("--env", help="Contents of the 'Docker options' field", type=str),
     argument("--ssh", help="Launch as an ssh instance type", action="store_true"),
     argument("--jupyter", help="Launch as a jupyter instance instead of an ssh instance", action="store_true"),
     argument("--direct", help="Use (faster) direct connections for jupyter & ssh", action="store_true"),
-    argument("--jupyter-dir", help="For runtype 'jupyter', directory in instance to use to launch jupyter", type=str),
+    argument("--jupyter-dir", help="For runtype 'jupyter', directory in instance to use to launch jupyter. Defaults to the image's working directory", type=str),
     argument("--jupyter-lab", help="For runtype 'jupyter', Launch instance with jupyter lab", action="store_true"),
     argument("--onstart-cmd", help="contents of onstart script as single argument", type=str),
     argument("--search_params", help="search offers filters", type=str),
     argument("-n", "--no-default", action="store_true", help="Disable default search param query args"),
-    argument("--disk_space", help="disk storage space, in GB", type=str),
+    argument("--disk_space", help="disk storage space, in GB", type=float),
     argument("--readme", help="readme string", type=str),
     argument("--hide-readme", help="hide the readme from users", action="store_true"),
     argument("--desc", help="description string", type=str),

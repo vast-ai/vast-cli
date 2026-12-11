@@ -957,7 +957,7 @@ class VastAI:
             private: API field, whether the template is private. Inverse of `public`.
 
         Returns:
-            The created template.
+            The API response: `success`, `msg`, and the created template under `template`.
         """
         return offers.create_template(
             self.client,
@@ -1027,7 +1027,7 @@ class VastAI:
             private: API field, whether the template is private. Inverse of `public`.
 
         Returns:
-            The new version of the template, with its new hash_id.
+            The API response, with the new version under `template`, carrying its new hash_id.
 
         Raises:
             ValueError: No template with this hash_id is visible to the caller.

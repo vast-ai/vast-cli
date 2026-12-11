@@ -31,6 +31,7 @@ def test_long_flags_and_quoted_passwords_parse():
     "-u bob -p secret ghcr.io extra",
     "-u bob -p secret --password-stdin",
     "-u bob -p -u alice",
+    "-u bob -p --password=secret ghcr.io",
     "--password=secret ghcr.io",
     "-u bob -p secret ''",
 ])
@@ -64,8 +65,9 @@ def test_no_login_sends_no_registry_fields():
     assert "docker_login_pass" not in fields
 
 
-def test_a_nested_password_is_masked_too():
-    body = redact_body({"request_body": {"template": [{"docker_login_pass": "secret"}]}})
+@pytest.mark.parametrize("sequence", [list, tuple])
+def test_a_nested_password_is_masked_too(sequence):
+    body = redact_body({"request_body": {"template": sequence([{"docker_login_pass": "secret"}])}})
     assert body["request_body"]["template"][0]["docker_login_pass"] == "<redacted>"
 
 

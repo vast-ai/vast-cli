@@ -267,7 +267,7 @@ def parse_docker_login(login: str) -> dict:
             positional.append(token)
         elif equals:
             fields[field] = inline_value
-        elif tokens and tokens[0] not in LOGIN_FLAGS:
+        elif tokens and tokens[0].partition("=")[0] not in LOGIN_FLAGS:
             fields[field] = tokens.pop(0)
         else:
             long_flag = "--password" if field == "docker_login_pass" else "--username"

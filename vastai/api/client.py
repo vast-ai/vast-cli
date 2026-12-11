@@ -132,7 +132,7 @@ def redact_body(json_data):
     if isinstance(json_data, dict):
         return {k: ("<redacted>" if k in SENSITIVE_BODY_KEYS and v else redact_body(v))
                 for k, v in json_data.items()}
-    if isinstance(json_data, list):
+    if isinstance(json_data, (list, tuple)):
         return [redact_body(v) for v in json_data]
     return json_data
 

@@ -710,13 +710,16 @@ def _fmt_volumes(volume_info):
     if len(volume_info) == 1:
         v = volume_info[0]
         vid = v.get("id", "?")
+        # A cloud volume has no used/total: its size is the stored data, shown by `show volumes`.
+        if v.get("type") == "cloud":
+            return v.get("name") or f"#{vid}"
         avail = v.get("avail_space")
         total = v.get("total_space")
         if avail is not None and total is not None:
             used = total - avail
             return f"#{vid} {used:.0f}/{total:.0f} GB"
         return f"#{vid}"
-    return ", ".join(f"#{v.get('id', '?')}" for v in volume_info)
+    return ", ".join(v.get("name") or f"#{v.get('id', '?')}" for v in volume_info)
 
 
 def _fmt_gpu(num_gpus, gpu_name, gpu_util):

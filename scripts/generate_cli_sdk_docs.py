@@ -665,6 +665,42 @@ def _demo_value(p: SdkParam) -> str:
 
 SCOPE_DATA_PATH = Path(__file__).resolve().parent / "data" / "api_scopes.json"
 
+# THIS REPO IS PUBLIC. The snapshot may hold only routes whose every scope is in
+# this allowlist; backend-only routes must never be committed here.
+#
+# An allowlist, not a denylist, so that a scope added to the backend later is
+# rejected until a human classifies it rather than assumed public. Mirrors
+# PUBLIC_SCOPES in vast/scripts/generate_openapi.py; keep the two in step.
+PUBLIC_SCOPES = frozenset({
+    "misc",
+    "user_read", "user_write",
+    "instance_read", "instance_write",
+    "machine_read", "machine_write",
+    "billing_read", "billing_write",
+    "team_read", "team_write",
+    "models_write",
+})
+
+# Public routes are versioned (/api/v0/) or plainly named (/api/daemon/); a
+# 6-char first segment containing a digit is not a public route name.
+_OBFUSCATED_PREFIX_RX = re.compile(r"^/api/(?=[A-Za-z0-9]{6}/)(?=[A-Za-z]*[0-9])")
+
+
+def snapshot_violations(endpoints: dict[str, dict[str, str]]) -> int:
+    """
+    How many snapshot routes must not be in a public repo.
+
+    Returns a count only. The message built from it lands in public CI logs, so
+    it must never name a route.
+    """
+    bad = 0
+    for url, methods in endpoints.items():
+        if ("admin" in url.lower()
+                or _OBFUSCATED_PREFIX_RX.match(url)
+                or not set(methods.values()) <= PUBLIC_SCOPES):
+            bad += 1
+    return bad
+
 # HTTP verbs exposed on VastClient (mirrors vastai/api/client.py)
 CLIENT_VERBS = {"get", "post", "put", "delete", "patch"}
 
@@ -946,10 +982,14 @@ class ScopeIndex:
     @classmethod
     def load(cls, path: Path = SCOPE_DATA_PATH) -> "ScopeIndex":
         raw = json.loads(path.read_text())
-        # this repo is public: backend-only routes must never be written into the snapshot
-        leaked = [u for u in raw["endpoints"] if "/admin" in u or re.match(r"^/api/[0-9a-f]{6}/", u)]
+        # this repo is public: backend-only routes must never be written into
+        # the snapshot (see PUBLIC_SCOPES). Count only -- CI logs are public.
+        leaked = snapshot_violations(raw["endpoints"])
         if leaked:
-            raise ValueError(f"{path.name} contains {len(leaked)} backend-only routes; remove them before committing")
+            raise ValueError(
+                f"{path.name} contains {leaked} route(s) that are not public "
+                "(a scope outside PUBLIC_SCOPES, or an admin/obfuscated path). "
+                "Remove them before committing; do not paste them anywhere public.")
         by_url: dict[str, dict[str, str]] = {}
         patterns: list[tuple[re.Pattern, dict[str, str]]] = []
         for url, methods in raw["endpoints"].items():
@@ -1139,7 +1179,8 @@ def main():
                 excluded_cli.append({
                     "name": doc_name,
                     "func": cmd.func_name,
-                    "endpoints": hits,
+                    # No URLs: the manifest is uploaded as a CI artifact, and
+                    # these are exactly the routes that must stay private.
                 })
                 continue
             if verdict == "unknown":
@@ -1166,7 +1207,6 @@ def main():
                 excluded_sdk.append({
                     "name": m.doc_name,
                     "func": m.name,
-                    "endpoints": hits,
                 })
                 continue
             if verdict == "unknown":

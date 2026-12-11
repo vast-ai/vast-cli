@@ -259,7 +259,7 @@ def parse_docker_login(login: str) -> dict:
         field = LOGIN_FLAGS.get(token)
         if field is None:
             if not token or token.startswith("-"):
-                raise ValueError(f"{LOGIN_USAGE} ({token or 'empty argument'} is not a registry)")
+                raise ValueError(f"{LOGIN_USAGE} (empty or unsupported registry argument)")
             positional.append(token)
         elif tokens:
             fields[field] = tokens.pop(0)

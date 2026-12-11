@@ -37,6 +37,12 @@ def test_a_malformed_login_raises_rather_than_sending_a_partial_credential(bad):
         parse_docker_login(bad)
 
 
+def test_a_rejected_login_does_not_echo_the_credential():
+    with pytest.raises(ValueError) as refused:
+        parse_docker_login("-u bob --password=supersecret ghcr.io")
+    assert "supersecret" not in str(refused.value)
+
+
 def test_template_fields_carry_the_credential():
     fields = template_fields_from_flags(login="-u bob -p secret ghcr.io", ssh=True)
     assert fields["docker_login_user"] == "bob"

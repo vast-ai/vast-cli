@@ -939,8 +939,7 @@ class VastAI:
         Args:
             name: Template name. The server requires it; a call without one fails.
             login: Registry credentials as `-u USER -p PASSWORD [REGISTRY]`. REGISTRY
-                defaults to docker.io. Write `--password=PASSWORD` when the password
-                starts with a dash. A login that cannot be parsed raises ValueError.
+                defaults to docker.io. A login that cannot be parsed raises ValueError.
             no_default: Drop the default offer filters. Unlike the CLI, this method adds
                 no filters unless `search_params` is given, so it only has an effect
                 alongside it.
@@ -1010,8 +1009,7 @@ class VastAI:
         Args:
             name: Template name. The server requires it; a call without one fails.
             login: Registry credentials as `-u USER -p PASSWORD [REGISTRY]`. REGISTRY
-                defaults to docker.io. Write `--password=PASSWORD` when the password
-                starts with a dash. A login that cannot be parsed raises ValueError.
+                defaults to docker.io. A login that cannot be parsed raises ValueError.
             no_default: Drop the default offer filters. Unlike the CLI, this method adds
                 no filters unless `search_params` is given, so it only has an effect
                 alongside it.

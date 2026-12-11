@@ -29,6 +29,8 @@ def test_long_flags_and_quoted_passwords_parse():
     "-u bob -p",
     "bob:secret",
     "-u bob -p secret ghcr.io extra",
+    "-u bob -p secret --password-stdin",
+    "-u bob -p secret ''",
 ])
 def test_a_malformed_login_raises_rather_than_sending_a_partial_credential(bad):
     with pytest.raises(ValueError):

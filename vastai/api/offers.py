@@ -258,6 +258,8 @@ def parse_docker_login(login: str) -> dict:
         token = tokens.pop(0)
         field = LOGIN_FLAGS.get(token)
         if field is None:
+            if not token or token.startswith("-"):
+                raise ValueError(f"{LOGIN_USAGE} ({token or 'empty argument'} is not a registry)")
             positional.append(token)
         elif tokens:
             fields[field] = tokens.pop(0)
@@ -313,11 +315,11 @@ def create_template(client: VastClient, name: str = None, image: str = None,
                     jup_direct: bool = False, ssh_direct: bool = False,
                     use_jupyter_lab: bool = False, runtype: str = "args",
                     use_ssh: bool = False, jupyter_dir: str = None,
-                    docker_login_repo: str = None, docker_login_user: str = None,
-                    docker_login_pass: str = None, extra_filters: dict = None,
+                    docker_login_repo: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
-                    private: bool = True) -> dict:
+                    private: bool = True, docker_login_user: str = None,
+                    docker_login_pass: str = None) -> dict:
     """Create a new template.
 
     Args:
@@ -336,6 +338,8 @@ def create_template(client: VastClient, name: str = None, image: str = None,
         use_ssh: Supports ssh.
         jupyter_dir: Jupyter directory.
         docker_login_repo: Docker login repository.
+        docker_login_user: Docker registry username.
+        docker_login_pass: Docker registry password or token.
         extra_filters: Search offer filters dict.
         disk_space: Recommended disk space.
         readme: Readme string.
@@ -381,11 +385,11 @@ def update_template(client: VastClient, hash_id: str, name: str = None,
                     jup_direct: bool = False, ssh_direct: bool = False,
                     use_jupyter_lab: bool = False, runtype: str = "args",
                     use_ssh: bool = False, jupyter_dir: str = None,
-                    docker_login_repo: str = None, docker_login_user: str = None,
-                    docker_login_pass: str = None, extra_filters: dict = None,
+                    docker_login_repo: str = None, extra_filters: dict = None,
                     disk_space: float = None, readme: str = None,
                     readme_visible: bool = True, desc: str = None,
-                    private: bool = True) -> dict:
+                    private: bool = True, docker_login_user: str = None,
+                    docker_login_pass: str = None) -> dict:
     """Update an existing template.
 
     Resolves the template's numeric id from its hash_id first; the v1 update

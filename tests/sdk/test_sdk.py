@@ -330,6 +330,15 @@ class TestCreateTemplate:
             assert kw["docker_login_user"] == "myuser"
             assert kw["docker_login_pass"] == "mytoken"
 
+    def test_raw_credential_fields_are_accepted_like_the_repo_field(self, sdk):
+        with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:
+            sdk.create_template(image="test", docker_login_repo="ghcr.io",
+                                docker_login_user="myuser", docker_login_pass="mytoken")
+            kw = mock.call_args.kwargs
+            assert kw["docker_login_repo"] == "ghcr.io"
+            assert kw["docker_login_user"] == "myuser"
+            assert kw["docker_login_pass"] == "mytoken"
+
     def test_a_login_without_a_password_is_refused(self, sdk):
         with patch("vastai.api.offers.create_template", return_value={"success": True}):
             with pytest.raises(ValueError):

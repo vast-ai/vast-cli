@@ -31,7 +31,8 @@ def volume_query(query):
 
 def template_fields(*, runtype=None, use_ssh=None, jup_direct=None,
                      ssh_direct=None, use_jupyter_lab=None,
-                     docker_login_repo=None, extra_filters=None,
+                     docker_login_repo=None, docker_login_user=None,
+                     docker_login_pass=None, extra_filters=None,
                      readme_visible=None, private=None, **flags) -> dict:
     """Friendly template flags, with the raw api fields taking precedence.
 
@@ -43,7 +44,9 @@ def template_fields(*, runtype=None, use_ssh=None, jup_direct=None,
     overrides = {
         "runtype": runtype, "use_ssh": use_ssh, "jup_direct": jup_direct,
         "ssh_direct": ssh_direct, "use_jupyter_lab": use_jupyter_lab,
-        "docker_login_repo": docker_login_repo, "extra_filters": extra_filters,
+        "docker_login_repo": docker_login_repo,
+        "docker_login_user": docker_login_user,
+        "docker_login_pass": docker_login_pass, "extra_filters": extra_filters,
         "readme_visible": readme_visible, "private": private,
     }
     fields.update({k: v for k, v in overrides.items() if v is not None})
@@ -923,6 +926,8 @@ class VastAI:
         jup_direct: Optional[bool] = None, ssh_direct: Optional[bool] = None,
         use_jupyter_lab: Optional[bool] = None,
         docker_login_repo: Optional[str] = None,
+        docker_login_user: Optional[str] = None,
+        docker_login_pass: Optional[str] = None,
         extra_filters: Optional[dict] = None,
         readme_visible: Optional[bool] = None, private: Optional[bool] = None,
     ) -> dict:
@@ -930,6 +935,30 @@ class VastAI:
 
         ``search_params`` is parsed into the template's offer filters, the same
         way ``vastai create template --search_params`` does it.
+
+        Args:
+            name: Template name. The server requires it; a call without one fails.
+            login: Registry credentials as `-u USER -p PASSWORD [REGISTRY]`. REGISTRY
+                defaults to docker.io. Write `--password=PASSWORD` when the password
+                starts with a dash. A login that cannot be parsed raises ValueError.
+            no_default: Drop the default offer filters. Unlike the CLI, this method adds
+                no filters unless `search_params` is given, so it only has an effect
+                alongside it.
+            runtype: API field, one of jupyter, ssh or args. Overrides `ssh` and `jupyter`.
+            use_ssh: API field, whether the instance gets SSH.
+            jup_direct: API field, whether Jupyter uses a direct connection.
+            ssh_direct: API field, whether SSH uses a direct connection.
+            use_jupyter_lab: API field, launch JupyterLab rather than Jupyter Notebook.
+            docker_login_repo: API field, the registry the credential belongs to.
+            docker_login_user: API field, the registry username. Set it together with
+                docker_login_pass, or pass `login` instead of all three.
+            docker_login_pass: API field, the registry password or token.
+            extra_filters: API field, offer filters as a dict. Overrides `search_params`.
+            readme_visible: API field, whether the readme is shown. Inverse of `hide_readme`.
+            private: API field, whether the template is private. Inverse of `public`.
+
+        Returns:
+            The created template.
         """
         return offers.create_template(
             self.client,
@@ -942,7 +971,9 @@ class VastAI:
                 search_params=search_params, no_default=no_default,
                 runtype=runtype, use_ssh=use_ssh, jup_direct=jup_direct,
                 ssh_direct=ssh_direct, use_jupyter_lab=use_jupyter_lab,
-                docker_login_repo=docker_login_repo, extra_filters=extra_filters,
+                docker_login_repo=docker_login_repo,
+                docker_login_user=docker_login_user,
+                docker_login_pass=docker_login_pass, extra_filters=extra_filters,
                 readme_visible=readme_visible, private=private,
             ),
         )
@@ -966,10 +997,39 @@ class VastAI:
         jup_direct: Optional[bool] = None, ssh_direct: Optional[bool] = None,
         use_jupyter_lab: Optional[bool] = None,
         docker_login_repo: Optional[str] = None,
+        docker_login_user: Optional[str] = None,
+        docker_login_pass: Optional[str] = None,
         extra_filters: Optional[dict] = None,
         readme_visible: Optional[bool] = None, private: Optional[bool] = None,
     ) -> dict:
         """Update an existing template by creating a new version of it with a new hash_id.
+
+        The new version is built from this call alone, so a field left out is empty on it
+        rather than carried over. Send the whole template, not only what changed.
+
+        Args:
+            name: Template name. The server requires it; a call without one fails.
+            login: Registry credentials as `-u USER -p PASSWORD [REGISTRY]`. REGISTRY
+                defaults to docker.io. Write `--password=PASSWORD` when the password
+                starts with a dash. A login that cannot be parsed raises ValueError.
+            no_default: Drop the default offer filters. Unlike the CLI, this method adds
+                no filters unless `search_params` is given, so it only has an effect
+                alongside it.
+            runtype: API field, one of jupyter, ssh or args. Overrides `ssh` and `jupyter`.
+            use_ssh: API field, whether the instance gets SSH.
+            jup_direct: API field, whether Jupyter uses a direct connection.
+            ssh_direct: API field, whether SSH uses a direct connection.
+            use_jupyter_lab: API field, launch JupyterLab rather than Jupyter Notebook.
+            docker_login_repo: API field, the registry the credential belongs to.
+            docker_login_user: API field, the registry username. Set it together with
+                docker_login_pass, or pass `login` instead of all three.
+            docker_login_pass: API field, the registry password or token.
+            extra_filters: API field, offer filters as a dict. Overrides `search_params`.
+            readme_visible: API field, whether the readme is shown. Inverse of `hide_readme`.
+            private: API field, whether the template is private. Inverse of `public`.
+
+        Returns:
+            The new version of the template, with its new hash_id.
 
         Raises:
             ValueError: No template with this hash_id is visible to the caller.
@@ -985,7 +1045,9 @@ class VastAI:
                 search_params=search_params, no_default=no_default,
                 runtype=runtype, use_ssh=use_ssh, jup_direct=jup_direct,
                 ssh_direct=ssh_direct, use_jupyter_lab=use_jupyter_lab,
-                docker_login_repo=docker_login_repo, extra_filters=extra_filters,
+                docker_login_repo=docker_login_repo,
+                docker_login_user=docker_login_user,
+                docker_login_pass=docker_login_pass, extra_filters=extra_filters,
                 readme_visible=readme_visible, private=private,
             ),
         )

@@ -926,10 +926,10 @@ class VastAI:
         jup_direct: Optional[bool] = None, ssh_direct: Optional[bool] = None,
         use_jupyter_lab: Optional[bool] = None,
         docker_login_repo: Optional[str] = None,
-        docker_login_user: Optional[str] = None,
-        docker_login_pass: Optional[str] = None,
         extra_filters: Optional[dict] = None,
         readme_visible: Optional[bool] = None, private: Optional[bool] = None,
+        docker_login_user: Optional[str] = None,
+        docker_login_pass: Optional[str] = None,
     ) -> dict:
         """Create a new template.
 
@@ -996,10 +996,10 @@ class VastAI:
         jup_direct: Optional[bool] = None, ssh_direct: Optional[bool] = None,
         use_jupyter_lab: Optional[bool] = None,
         docker_login_repo: Optional[str] = None,
-        docker_login_user: Optional[str] = None,
-        docker_login_pass: Optional[str] = None,
         extra_filters: Optional[dict] = None,
         readme_visible: Optional[bool] = None, private: Optional[bool] = None,
+        docker_login_user: Optional[str] = None,
+        docker_login_pass: Optional[str] = None,
     ) -> dict:
         """Update an existing template by creating a new version of it with a new hash_id.
 

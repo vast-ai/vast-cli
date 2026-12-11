@@ -248,13 +248,10 @@ def search__offers(args):
 
               Name                  Type       Description
 
-            contract_id             int        ID of instance/contract reporting benchmark
             dph_base                float      gpu $/hr at the time of the benchmark
             gpu_name                string     GPU model benchmarked (e.g. RTX_4090)
             id                      int        benchmark unique ID
-            image                   string     image used for benchmark
             last_update             float      date of benchmark
-            launch_args             string     launch args of the benchmarked worker
             machine_id              int        id of machine benchmarked
             num_gpus                int        number of gpus used in benchmark
             template_hash           string     hash of the template benchmarked (formerly 'name')

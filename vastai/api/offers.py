@@ -248,6 +248,9 @@ def parse_docker_login(login: str) -> dict:
     Returns:
         docker_login_user, docker_login_pass and docker_login_repo.
 
+    A value that starts with a dash has to be written ``--password=VALUE``, since a bare
+    flag after ``-p`` is a typo far more often than it is the password itself.
+
     Raises:
         ValueError: if either credential is missing, so a half-parsed login is never sent
             as a partial credential the server would pair with another registry.
@@ -256,15 +259,20 @@ def parse_docker_login(login: str) -> dict:
     fields, positional = {}, []
     while tokens:
         token = tokens.pop(0)
-        field = LOGIN_FLAGS.get(token)
+        flag, equals, inline_value = token.partition("=") if token.startswith("--") else (token, "", "")
+        field = LOGIN_FLAGS.get(flag)
         if field is None:
             if not token or token.startswith("-"):
                 raise ValueError(f"{LOGIN_USAGE} (empty or unsupported registry argument)")
             positional.append(token)
-        elif tokens:
+        elif equals:
+            fields[field] = inline_value
+        elif tokens and tokens[0] not in LOGIN_FLAGS:
             fields[field] = tokens.pop(0)
         else:
-            raise ValueError(f"{LOGIN_USAGE} ({token} has no value)")
+            long_flag = "--password" if field == "docker_login_pass" else "--username"
+            raise ValueError(f"{LOGIN_USAGE} ({flag} has no value; write {long_flag}=VALUE "
+                             "if the value itself starts with a dash)")
     if not fields.get("docker_login_user") or not fields.get("docker_login_pass"):
         raise ValueError(LOGIN_USAGE)
     if len(positional) > 1:

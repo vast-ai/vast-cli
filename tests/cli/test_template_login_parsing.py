@@ -30,6 +30,8 @@ def test_long_flags_and_quoted_passwords_parse():
     "bob:secret",
     "-u bob -p secret ghcr.io extra",
     "-u bob -p secret --password-stdin",
+    "-u bob -p -u alice",
+    "--password=secret ghcr.io",
     "-u bob -p secret ''",
 ])
 def test_a_malformed_login_raises_rather_than_sending_a_partial_credential(bad):
@@ -37,10 +39,16 @@ def test_a_malformed_login_raises_rather_than_sending_a_partial_credential(bad):
         parse_docker_login(bad)
 
 
+def test_a_dash_leading_password_goes_through_the_inline_form():
+    parsed = parse_docker_login("--username=bob --password=-dashy ghcr.io")
+    assert parsed["docker_login_pass"] == "-dashy"
+    assert parsed["docker_login_repo"] == "ghcr.io"
+
+
 def test_a_rejected_login_does_not_echo_the_credential():
     with pytest.raises(ValueError) as refused:
-        parse_docker_login("-u bob --password=supersecret ghcr.io")
-    assert "supersecret" not in str(refused.value)
+        parse_docker_login("-u bob -p supersecret -alsosecret")
+    assert "secret" not in str(refused.value)
 
 
 def test_template_fields_carry_the_credential():

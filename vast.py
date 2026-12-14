@@ -2648,7 +2648,6 @@ def get_template_arguments():
     """)
 )
 def create__template(args):
-    # url = apiurl(args, f"/users/0/templates/")
     url = apiurl(args, f"/template/")
     jup_direct = args.jupyter and args.direct
     ssh_direct = args.ssh and args.direct

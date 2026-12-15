@@ -274,13 +274,13 @@ def show__gpu_locations(args):
             locations = [loc for loc in locations if bool(loc.get(field)) == want]
 
     # current servers send a three-valued state; older ones only the rented boolean
-    def state_of(loc):
-        return loc.get("state") or ("rented" if loc.get("rented") else "available")
+    locations = [{**loc, "state": loc.get("state") or ("rented" if loc.get("rented") else "available")}
+                 for loc in locations]
 
     if args.rented != "all":
-        locations = [loc for loc in locations if (state_of(loc) == "rented") == (args.rented == "true")]
+        locations = [loc for loc in locations if (loc["state"] == "rented") == (args.rented == "true")]
     if args.state != "all":
-        locations = [loc for loc in locations if state_of(loc) == args.state]
+        locations = [loc for loc in locations if loc["state"] == args.state]
     if args.gpu:
         wanted_gpus = {g.strip().replace("_", " ") for g in args.gpu.split(",") if g.strip()}
         locations = [loc for loc in locations if loc.get("gpu_name") in wanted_gpus]

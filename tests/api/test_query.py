@@ -198,6 +198,10 @@ class TestFieldSets:
         assert "score" not in benchmarks_fields
         assert "name" not in benchmarks_fields
 
+    def test_benchmarks_fields_omit_what_the_api_does_not_return(self):
+        for field in ("launch_args", "details", "contract_id", "image"):
+            assert field not in benchmarks_fields
+
     def test_templates_fields_not_empty(self):
         assert len(templates_fields) > 0
         assert "image" in templates_fields

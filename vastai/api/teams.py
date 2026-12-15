@@ -161,22 +161,29 @@ def remove_team_role(client: VastClient, name: str) -> dict:
     return r.json()
 
 
-def transfer_credit(client: VastClient, recipient: str, amount: float) -> dict:
-    """Transfer credit to another account.
+def transfer_credit(client: VastClient, recipient: str, amount: float, sender: str = "me",
+                    idempotency_key: str | None = None) -> dict:
+    """Transfer credit to another account, or move it back from one of your sub-accounts.
 
     Args:
         client: VastClient instance.
-        recipient: Recipient identifier (email or user ID).
+        recipient: Recipient identifier (email or user ID). When `sender` names a sub-account, this must be you ("me").
         amount: Amount of credit to transfer.
+        sender: "me" (the default), or the numeric ID of one of your own sub-accounts to move credit back from.
+        idempotency_key: Optional key (1-128 characters of letters, digits, ".", "_", ":", "-"). A request repeated with
+            the same key returns the first result instead of moving credit again; the same key with different
+            arguments is refused with 409 idempotency_key_reused.
 
     Returns:
         Response dict.
     """
     json_blob = {
-        "sender": "me",
+        "sender": sender,
         "recipient": recipient,
         "amount": amount,
     }
+    if idempotency_key is not None:
+        json_blob["idempotency_key"] = idempotency_key
     r = client.put("/commands/transfer_credit/", json_data=json_blob)
     r.raise_for_status()
     return r.json()

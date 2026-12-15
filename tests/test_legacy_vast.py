@@ -194,3 +194,21 @@ def test_copy_conflict_without_holder_keeps_server_message(legacy_vast, mock_res
         parser.parse_args.return_value = args
         legacy_vast.main()
     assert msg in capsys.readouterr().out
+
+
+def test_show_audit_logs_pages_the_v1_endpoint(legacy_vast):
+    args = SimpleNamespace(api_key="secret", url="https://example.test", retry=1, explain=False, curl=False, raw=True)
+    pages = [
+        {"audit_logs": [{"id": 3}, {"id": 2}], "next_token": "token-1"},
+        {"audit_logs": [{"id": 1}], "next_token": None},
+    ]
+    responses = [SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda page=page: page) for page in pages]
+
+    with patch.object(legacy_vast, "http_get", side_effect=responses) as http_get:
+        rows = legacy_vast.show__audit_logs(args)
+
+    urls = [call.args[1] for call in http_get.call_args_list]
+    assert rows == [{"id": 3}, {"id": 2}, {"id": 1}]
+    assert all("/api/v1/audit_logs/" in url for url in urls)
+    assert "after_token" not in urls[0]
+    assert "after_token=token-1" in urls[1]

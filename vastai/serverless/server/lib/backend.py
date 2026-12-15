@@ -873,6 +873,10 @@ class Backend:
                 return perf
         except FileNotFoundError:
             pass
+        self.metrics._benchmark_started(
+            self.benchmark_handler.benchmark_runs
+            + (1 if self.benchmark_handler.do_warmup_benchmark else 0)
+        )
         if self.benchmark_handler.do_warmup_benchmark:
             log.debug(
                 f"Performing benchmark on endpoint {self.benchmark_handler.endpoint}"
@@ -880,6 +884,7 @@ class Backend:
             log.debug("Initial run to trigger model loading...")
             payload = self.benchmark_handler.make_benchmark_payload()
             await self.__call_backend(handler=self.benchmark_handler, payload=payload)
+            self.metrics._benchmark_run_done()
 
         max_throughput = 0
         sum_throughput = 0
@@ -905,6 +910,7 @@ class Backend:
             responses = await gather(*[br.task for br in benchmark_requests])
             for br, response in zip(benchmark_requests, responses):
                 br.response = response
+            self.metrics._benchmark_run_done()
 
             total_workload = sum(
                 br.workload for br in benchmark_requests if br.is_successful

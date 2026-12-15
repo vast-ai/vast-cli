@@ -158,6 +158,15 @@ class Metrics:
         self.system_metrics.model_is_loaded = True
         self.model_metrics.max_throughput = max_throughput
 
+    def _benchmark_started(self, runs_total: int) -> None:
+        self.system_metrics.benchmark_runs_total = runs_total
+        self.system_metrics.benchmark_runs_done = 0
+        self.update_pending = True
+
+    def _benchmark_run_done(self) -> None:
+        self.system_metrics.benchmark_runs_done += 1
+        self.update_pending = True
+
     def _model_errored(self, error_msg: str) -> None:
         self.model_metrics.set_errored(error_msg)
         self.system_metrics.model_is_loaded = True
@@ -257,6 +266,8 @@ class Metrics:
                 cur_capacity=0,
                 max_capacity=0,
                 url=self.url,
+                benchmark_runs_total=self.system_metrics.benchmark_runs_total,
+                benchmark_runs_done=self.system_metrics.benchmark_runs_done,
             )
 
         async def send_data(report_addr: str) -> bool:

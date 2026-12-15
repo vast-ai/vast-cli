@@ -248,7 +248,7 @@ def set_user(client, params):
     Args:
         client: VastClient instance.
         params (dict): User settings to update. Possible keys include:
-            ssh_key, api_key, billaddress_name, billaddress_addr1,
+            api_key, billaddress_name, billaddress_addr1,
             billaddress_addr2, billaddress_city, billaddress_zip,
             billaddress_country, billaddress_taxinfo,
             balance_threshold_enabled, balance_threshold,

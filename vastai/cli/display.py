@@ -144,8 +144,6 @@ benchmarks_displayable_fields = (
     ("type", "Type", "{}", None, True),
     ("template_hash", "Template", "{}", None, True),
     ("template_id", "Templ_ID", "{}", None, True),
-    ("contract_id", "contract", "{}", None, True),
-    ("image", "Image", "{}", None, True),
     ("last_update", "Date", "{}", lambda x: datetime.fromtimestamp(x, timezone.utc).strftime("%Y-%m-%d %H:%M"), True),
 )
 
@@ -228,6 +226,26 @@ machine_fields = (
     ("listed_inet_up_cost",   "netu_$/TB", "{:0.2f}", lambda x: x * 1024, True),
     ("listed_inet_down_cost", "netd_$/TB", "{:0.2f}", lambda x: x * 1024, True),
     ("gpu_occupancy", "occup", "{}", None, True),
+)
+
+# These fields are displayed when you do 'show machine-contracts'
+machine_contract_fields = (
+    ("contract_id", "ID", "{}", None, True),
+    ("rental_type", "type", "{}", None, True),
+    ("state", "state", "{}", None, True),
+    ("charge_types", "charges", "{}", lambda x: ",".join(x) or "-", True),
+    ("num_gpus", "#gpus", "{}", None, True),
+    ("gpu_price_dph", "gpu_$/h", "{:0.3f}", None, True),
+    ("disk_size_gb", "disk_GB", "{:0.1f}", None, True),
+    ("disk_price_dpgbm", "disk_$/GB/mo", "{:0.3f}", None, True),
+    ("inet_up_cost", "netu_$/TB", "{:0.2f}", None, True),
+    ("inet_down_cost", "netd_$/TB", "{:0.2f}", None, True),
+    ("earn_day", "earn_$/day", "{:0.2f}", None, True),
+    ("auto_renew", "renew", "{}", None, True),
+    ("start_date", "start (UTC)", "{}", lambda x: datetime.fromtimestamp(x, tz=timezone.utc).strftime('%Y-%m-%d/%H:%M'), True),
+    ("end_date", "end (UTC)", "{}", lambda x: datetime.fromtimestamp(x, tz=timezone.utc).strftime('%Y-%m-%d/%H:%M'), True),
+    ("sla_reliability_claim", "sla_R", "{:0.4f}", None, True),
+    ("sla_confidence", "sla_conf", "{}", None, True),
 )
 
 # These fields are displayed when you do 'show maints'
@@ -322,6 +340,7 @@ user_fields = (
     ("password_resettable", "Pwd Resettable", "{}", None, True),
     ("paypal_email", "Paypal Email", "{}", None, True),
     ("ssh_key", "Ssh Key", "{}", None, True),
+    ("total_spend", "Total Spend", "{:0.2f}", None, True),
     ("user", "User", "{}", None, True),
     ("username", "Username", "{}", None, True)
 )

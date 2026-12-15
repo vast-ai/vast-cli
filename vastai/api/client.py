@@ -10,7 +10,7 @@ import requests
 from urllib.parse import quote_plus, urlsplit
 from typing import Dict, Optional
 
-from vastai.utils import VERSION
+from vastai._user_agent import build_user_agent
 
 # Emoji support
 _HAS_EMOJI = sys.stdout.encoding and 'utf' in sys.stdout.encoding.lower()
@@ -120,6 +120,23 @@ def in_vast_domain(host: str) -> bool:
     return host == VAST_DOMAIN or host.endswith("." + VAST_DOMAIN)
 
 
+SENSITIVE_BODY_KEYS = ("docker_login_pass", "image_login", "api_key", "password")
+
+
+def redact_body(json_data):
+    """Mask credential values so --explain never prints a password.
+
+    A scheduled job carries the request it will replay under request_body, so a credential
+    can sit at any depth.
+    """
+    if isinstance(json_data, dict):
+        return {k: ("<redacted>" if k in SENSITIVE_BODY_KEYS and v else redact_body(v))
+                for k, v in json_data.items()}
+    if isinstance(json_data, (list, tuple)):
+        return [redact_body(v) for v in json_data]
+    return json_data
+
+
 class VastClient:
     """HTTP client for Vast.ai API requests."""
 
@@ -131,7 +148,7 @@ class VastClient:
         self.explain = explain
         self.curl = curl
         self.timeout = timeout
-        self.user_agent = f"vastai-{client_type}/{VERSION}"
+        self.user_agent = build_user_agent(client_type)
 
     def _build_url(self, subpath: str, query_args: Optional[Dict] = None) -> str:
         """Build full API URL from subpath and optional query args."""
@@ -188,7 +205,7 @@ class VastClient:
                 print(f"\n{INFO}  Prepared Request:")
                 print(f"{prep.method} {prep.url}")
                 print(f"Headers: {json.dumps(headers, indent=1)}")
-                print(f"Body: {json.dumps(json_data, indent=1)}" + "\n" + "_" * 100 + "\n")
+                print(f"Body: {json.dumps(redact_body(json_data), indent=1)}" + "\n" + "_" * 100 + "\n")
 
             if self.curl:
                 print("\n" + as_curl_command(prep) + "\n")

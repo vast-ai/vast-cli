@@ -386,6 +386,33 @@ def load_sdk_class():
     return VastAI
 
 
+def docstring_param_help(doc: str) -> dict[str, str]:
+    """Map param name to description from a Google-style ``Args:`` section.
+
+    Raw api fields have no CLI flag to borrow help from, so the docstring is the only
+    place their description can come from.
+    """
+    lines = doc.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.strip() == "Args:")
+    except StopIteration:
+        return {}
+    helps: dict[str, str] = {}
+    current = None
+    for line in lines[start + 1:]:
+        if not line.strip():
+            continue
+        if not line.startswith(" ") or line.strip().endswith(":") and ":" not in line.strip()[:-1]:
+            break
+        name, sep, text = line.strip().partition(":")
+        if sep and " " not in name:
+            current = name
+            helps[current] = text.strip()
+        elif current:
+            helps[current] += " " + line.strip()
+    return helps
+
+
 def extract_sdk_methods(cli_commands: dict[str, CliCommand]) -> list[SdkMethod]:
     VastAI = load_sdk_class()
     methods: list[SdkMethod] = []
@@ -460,6 +487,13 @@ def extract_sdk_methods(cli_commands: dict[str, CliCommand]) -> list[SdkMethod]:
             for sp in params:
                 if not sp.help and sp.name in cli_help_by_dest:
                     sp.help = cli_help_by_dest[sp.name]
+
+        # Raw api fields have no CLI flag to borrow from, so the docstring is their
+        # only source of a description.
+        from_docstring = docstring_param_help(doc)
+        for sp in params:
+            if not sp.help and sp.name in from_docstring:
+                sp.help = from_docstring[sp.name]
 
         ret = sig.return_annotation
         ret_label = _annotation_label(ret) if ret is not inspect.Parameter.empty else "Any"
@@ -566,16 +600,34 @@ def render_sdk_mdx(method: SdkMethod) -> str:
     out.append("from vastai import VastAI")
     out.append("")
     out.append('client = VastAI(api_key="YOUR_API_KEY")')
-    args_demo = ", ".join(
+    args_demo = EXAMPLE_ARGS.get(method.name) or ", ".join(
         f"{p.name}={_demo_value(p)}"
         for p in method.params if p.required
     )
-    out.append(f"result = client.{method.name}({args_demo})")
+    if len(args_demo) > 60:
+        out.append(f"result = client.{method.name}(")
+        out.extend(f"    {arg}," for arg in args_demo.split(", "))
+        out.append(")")
+    else:
+        out.append(f"result = client.{method.name}({args_demo})")
     out.append("print(result)")
     out.append("```")
     out.append("")
 
     return "\n".join(out).rstrip() + "\n"
+
+
+# A method whose arguments are all optional gets an empty call here, which is not a
+# working example when the server requires one of them. Curated arguments win.
+EXAMPLE_ARGS = {
+    "create_template": ('name="pytorch-ssh", image="pytorch/pytorch", '
+                        'image_tag="2.1.0-cuda12.1-cudnn8-runtime", disk_space=32.0, '
+                        'ssh=True, direct=True'),
+    "update_template": ('hash_id="TEMPLATE_HASH_ID", name="pytorch-ssh", '
+                        'image="pytorch/pytorch", '
+                        'image_tag="2.4.0-cuda12.4-cudnn9-runtime", disk_space=32.0, '
+                        'ssh=True, direct=True'),
+}
 
 
 def _demo_value(p: SdkParam) -> str:

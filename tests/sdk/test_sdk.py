@@ -322,10 +322,27 @@ class TestCreateTemplate:
             assert kw["use_ssh"] is False
             assert kw["jup_direct"] is False
 
-    def test_login_extracts_repo(self, sdk):
+    def test_login_sends_the_whole_credential(self, sdk):
         with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:
-            sdk.create_template(image="test", login="docker.io/myrepo user pass")
-            assert mock.call_args.kwargs["docker_login_repo"] == "docker.io/myrepo"
+            sdk.create_template(image="test", login="-u myuser -p mytoken docker.io/myrepo")
+            kw = mock.call_args.kwargs
+            assert kw["docker_login_repo"] == "docker.io/myrepo"
+            assert kw["docker_login_user"] == "myuser"
+            assert kw["docker_login_pass"] == "mytoken"
+
+    def test_raw_credential_fields_are_accepted_like_the_repo_field(self, sdk):
+        with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:
+            sdk.create_template(image="test", docker_login_repo="ghcr.io",
+                                docker_login_user="myuser", docker_login_pass="mytoken")
+            kw = mock.call_args.kwargs
+            assert kw["docker_login_repo"] == "ghcr.io"
+            assert kw["docker_login_user"] == "myuser"
+            assert kw["docker_login_pass"] == "mytoken"
+
+    def test_a_login_without_a_password_is_refused(self, sdk):
+        with patch("vastai.api.offers.create_template", return_value={"success": True}):
+            with pytest.raises(ValueError):
+                sdk.create_template(image="test", login="docker.io/myrepo user pass")
 
     def test_public_and_hide_readme(self, sdk):
         with patch("vastai.api.offers.create_template", return_value={"success": True}) as mock:
@@ -499,6 +516,15 @@ class TestShowMachineUnwraps:
         with patch("vastai.api.machines.show_machine", return_value={"id": 42, "gpu_name": "RTX_4090"}):
             result = sdk.show_machine(id=42)
             assert result == {"id": 42, "gpu_name": "RTX_4090"}
+
+
+class TestShowMachineContracts:
+    def test_returns_full_envelope(self, sdk):
+        envelope = {"contracts": [{"contract_id": 7}], "truncated": False, "omitted_count": 0,
+                    "omitted_contract_ids": [], "billing_degraded": False, "aggregation_degraded": False}
+        with patch("vastai.api.machines.show_machine_contracts", return_value=envelope) as mock:
+            assert sdk.show_machine_contracts(id=42) == envelope
+            mock.assert_called_once_with(sdk.client, 42)
 
 
 class TestListMachines:

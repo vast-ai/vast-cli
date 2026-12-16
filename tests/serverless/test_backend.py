@@ -2031,3 +2031,63 @@ class TestBackendHelpers:
         mock_log.debug.assert_called_once()
         assert "on_close POST exception" in mock_log.debug.call_args[0][0]
         mock_sess.post.assert_called_once()
+
+
+class TestBackendRunBenchmark:
+    def _handler(self, *, runs: int, warmup: bool) -> MagicMock:
+        handler = MagicMock()
+        handler.benchmark_runs = runs
+        handler.do_warmup_benchmark = warmup
+        handler.allow_parallel_requests = False
+        handler.make_benchmark_payload.return_value.count_workload.return_value = 10.0
+        return handler
+
+    @pytest.mark.asyncio
+    async def test_reports_start_before_warmup_and_each_finished_run(
+        self, pyworker_backend, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        pyworker_backend.benchmark_handler = self._handler(runs=2, warmup=True)
+        order = MagicMock()
+        pyworker_backend.metrics = order.metrics
+        call_backend = AsyncMock(return_value=MagicMock(status=200))
+        order.attach_mock(call_backend, "call_backend")
+
+        with patch.object(pyworker_backend, "_Backend__call_backend", call_backend):
+            perf = await pyworker_backend._Backend__run_benchmark()
+
+        assert perf > 0
+        steps = [c[0] for c in order.mock_calls if c[0] in (
+            "metrics._benchmark_started", "metrics._benchmark_run_done", "call_backend")]
+        assert steps == [
+            "metrics._benchmark_started",
+            "call_backend", "metrics._benchmark_run_done",
+            "call_backend", "metrics._benchmark_run_done",
+            "call_backend", "metrics._benchmark_run_done",
+        ]
+        order.metrics._benchmark_started.assert_called_once_with(3)
+
+    @pytest.mark.asyncio
+    async def test_total_excludes_warmup_when_disabled(
+        self, pyworker_backend, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        pyworker_backend.benchmark_handler = self._handler(runs=4, warmup=False)
+        with patch.object(
+            pyworker_backend, "_Backend__call_backend",
+            AsyncMock(return_value=MagicMock(status=200)),
+        ):
+            await pyworker_backend._Backend__run_benchmark()
+        pyworker_backend.metrics._benchmark_started.assert_called_once_with(4)
+        assert pyworker_backend.metrics._benchmark_run_done.call_count == 4
+
+    @pytest.mark.asyncio
+    async def test_cached_benchmark_reports_nothing(
+        self, pyworker_backend, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / ".has_benchmark").write_text("42.0")
+        pyworker_backend.benchmark_handler = self._handler(runs=2, warmup=True)
+        assert await pyworker_backend._Backend__run_benchmark() == 42.0
+        pyworker_backend.metrics._benchmark_started.assert_not_called()
+        pyworker_backend.metrics._benchmark_run_done.assert_not_called()

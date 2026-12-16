@@ -408,6 +408,18 @@ class TestMetricsModelState:
         assert m.system_metrics.model_is_loaded is True
         assert m.model_metrics.workload_received == 0.0
 
+    def test_benchmark_progress_counts_runs_and_flags_report(self, make_pyworker_metrics) -> None:
+        m = make_pyworker_metrics()
+        assert (m.system_metrics.benchmark_runs_total, m.system_metrics.benchmark_runs_done) == (0, 0)
+        m._benchmark_started(runs_total=9)
+        assert (m.system_metrics.benchmark_runs_total, m.system_metrics.benchmark_runs_done) == (9, 0)
+        assert m.update_pending is True
+        m.update_pending = False
+        m._benchmark_run_done()
+        m._benchmark_run_done()
+        assert m.system_metrics.benchmark_runs_done == 2
+        assert m.update_pending is True
+
     def test_set_version_and_mtoken(self, make_pyworker_metrics) -> None:
         """
         Verifies _set_version and _set_mtoken update fields used in worker_status payload.
@@ -468,6 +480,24 @@ class TestSendMetricsAndReset:
         assert body["url"] == "http://worker.test:9000"
         assert m.update_pending is False
         assert m.model_metrics.workload_served == 0.0
+
+    async def test_send_metrics_reports_benchmark_progress(
+        self, make_pyworker_metrics, make_metrics_aiohttp_post, metrics_worker_status_context
+    ) -> None:
+        m = make_pyworker_metrics()
+        mock_session, _ = make_metrics_aiohttp_post.session_ok()
+
+        with metrics_worker_status_context(m, mock_session):
+            await m._Metrics__send_metrics_and_reset()
+        body = mock_session.post.call_args[1]["json"]
+        assert (body["benchmark_runs_total"], body["benchmark_runs_done"]) == (0, 0)
+
+        m._benchmark_started(runs_total=9)
+        m._benchmark_run_done()
+        with metrics_worker_status_context(m, mock_session):
+            await m._Metrics__send_metrics_and_reset()
+        body = mock_session.post.call_args[1]["json"]
+        assert (body["benchmark_runs_total"], body["benchmark_runs_done"]) == (9, 1)
 
     async def test_send_metrics_does_not_reset_when_all_posts_fail(
         self, make_pyworker_metrics, make_metrics_aiohttp_post, metrics_worker_status_context

@@ -236,6 +236,8 @@ class SystemMetrics:
     additional_disk_usage: float
     model_is_loaded: bool
     disk_usage: float = 0.0
+    benchmark_runs_total: int = 0
+    benchmark_runs_done: int = 0
 
     @staticmethod
     def get_disk_usage_GB():
@@ -366,6 +368,8 @@ class WorkerStatusData:
     disk_usage: float
     working_request_idxs: list[int]
     url: str
+    benchmark_runs_total: int = 0
+    benchmark_runs_done: int = 0
 
 
 class LogAction(Enum):

@@ -92,3 +92,50 @@ async def test_rejected_worker_url_fails_after_one_route_without_calling_worker(
 
     assert route_mock.call_count == 1
     make_req.assert_not_called()
+
+
+async def test_worker_request_does_not_send_endpoint_api_key(client_with_session, make_serverless_endpoint) -> None:
+    client = client_with_session
+    ep = make_serverless_endpoint(client, api_key="ekey")
+    route_mock = AsyncMock(return_value=RouteResponse({"request_idx": 1, "url": "http://1.2.3.4:8000", "signature": "s"}))
+    make_req = AsyncMock(return_value={"ok": True, "status": 200, "json": {"out": 1}})
+
+    with (
+        patch.object(Endpoint, "_route", route_mock),
+        patch("vastai.serverless.client.client._make_request", make_req),
+    ):
+        await client.queue_endpoint_request(endpoint=ep, worker_route="/v1/chat/completions", worker_payload={})
+
+    make_req.assert_called_once()
+    kwargs = make_req.call_args.kwargs
+    assert kwargs["url"] == "http://1.2.3.4:8000"
+    assert kwargs["api_key"] == ""
+    assert "ekey" not in repr(make_req.call_args)
+
+
+@pytest.mark.parametrize("api_key,expect_auth", [("", False), ("k", True)])
+async def test_make_request_sends_credentials_only_when_api_key_set(api_key, expect_auth) -> None:
+    seen = {}
+
+    async def handler(request):
+        seen["query"] = dict(request.query)
+        seen["auth"] = request.headers.get("Authorization")
+        return web.json_response({})
+
+    app = web.Application()
+    app.router.add_post("/r", handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+    try:
+        async with aiohttp.ClientSession() as session:
+            await _make_request(client=_Client(session), url=url, route="/r", api_key=api_key, method="POST", retries=1)
+    finally:
+        await runner.cleanup()
+
+    if expect_auth:
+        assert seen == {"query": {"api_key": api_key}, "auth": f"Bearer {api_key}"}
+    else:
+        assert seen == {"query": {}, "auth": None}

@@ -758,7 +758,7 @@ class _ServerlessBase(Generic[R]):
                         client=self,
                         url=worker_url,
                         route=worker_route,
-                        api_key=endpoint.api_key,
+                        api_key="",
                         body=worker_request_body,
                         method="POST",
                         retries=1,  # avoid stacking retries with the outer loop

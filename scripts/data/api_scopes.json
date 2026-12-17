@@ -7,7 +7,7 @@
       "legion_s3",
       "autoscaler_master"
     ],
-    "note": "Keyed by URL pattern (Pyramid route pattern). Methods map to the scope required for that method on that route.",
+    "note": "Keyed by URL pattern (Pyramid route pattern). Methods map to the scope required for that method on that route. PUBLIC REPO: only routes whose every scope is in PUBLIC_SCOPES (scripts/generate_cli_sdk_docs.py) may be listed; the loader rejects anything else.",
     "source": "generated from vast/web/paths.py + vast/web/scope.json"
   },
   "endpoints": {
@@ -30,21 +30,12 @@
       "GET": "misc",
       "PUT": "misc"
     },
-    "/api/daemon/test_task/": {
-      "GET": "admin_read_new"
-    },
-    "/api/lw31av/serverless/apikeys/": {
-      "POST": "autoscaler_master"
-    },
     "/api/v0/asks/": {},
     "/api/v0/asks/bulk/": {
       "POST": "instance_write"
     },
     "/api/v0/asks/{id}/": {
       "PUT": "instance_write"
-    },
-    "/api/v0/audit/records/": {
-      "GET": "admin_read_new"
     },
     "/api/v0/audit_log_filters/": {
       "GET": "misc"
@@ -85,9 +76,6 @@
     },
     "/api/v0/bitbucket/auth": {
       "GET": "user_read"
-    },
-    "/api/v0/bitbucket/refresh": {
-      "PUT": "agents_write"
     },
     "/api/v0/bundles/": {
       "GET": "misc",
@@ -178,9 +166,6 @@
       "DELETE": "instance_write",
       "GET": "instance_read",
       "PUT": "instance_write"
-    },
-    "/api/v0/deployments/gc/": {
-      "POST": "autoscaler_master"
     },
     "/api/v0/disks/update": {
       "PUT": "machine_write"
@@ -278,27 +263,6 @@
     },
     "/api/v0/launch_instance/": {
       "PUT": "misc"
-    },
-    "/api/v0/legion/agent/": {
-      "DELETE": "agents_write",
-      "GET": "agents_read",
-      "POST": "agents_write",
-      "PUT": "agents_write"
-    },
-    "/api/v0/legion/agents/": {
-      "GET": "agents_read"
-    },
-    "/api/v0/legion/repos/": {
-      "GET": "agents_read"
-    },
-    "/api/v0/legion/task/": {
-      "DELETE": "agents_write",
-      "GET": "agents_read",
-      "POST": "agents_write",
-      "PUT": "admin_write_new"
-    },
-    "/api/v0/legion/tasks/": {
-      "GET": "agents_read"
     },
     "/api/v0/machine/metrics/": {
       "POST": "machine_write"
@@ -423,11 +387,6 @@
     "/api/v0/oauth/start-discord-oauth/": {
       "GET": "user_read"
     },
-    "/api/v0/platform_fees/gpu/": {
-      "DELETE": "admin_write_new",
-      "POST": "admin_write_new",
-      "PUT": "admin_write_new"
-    },
     "/api/v0/referral/{id}/": {
       "PUT": "misc"
     },
@@ -456,9 +415,6 @@
     },
     "/api/v0/serverless/workergroups/spend": {
       "GET": "user_read"
-    },
-    "/api/v0/sign_cert/": {
-      "POST": "admin_write_new"
     },
     "/api/v0/ssh/": {
       "GET": "user_read",
@@ -749,15 +705,6 @@
     "/api/v0/workergroups/{id}/": {
       "DELETE": "misc",
       "PUT": "misc"
-    },
-    "/api/v0/workhorse/email/": {
-      "GET": "admin_read_new"
-    },
-    "/api/v0/workhorse/expired_contracts/": {
-      "GET": "admin_read_new"
-    },
-    "/api/v0/workhorse/expired_machines/": {
-      "GET": "admin_read_new"
     },
     "/api/v1/audit_logs/": {
       "GET": "misc"

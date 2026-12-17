@@ -142,9 +142,10 @@ async def _make_request(
     method = method.upper()
     body = body or {}
     params = {**(params or {})}
-    params["api_key"] = api_key
-
-    headers = {"Authorization": f"Bearer {api_key}", "User-Agent": build_user_agent("sdk")}
+    headers = {"User-Agent": build_user_agent("sdk")}
+    if api_key:
+        params["api_key"] = api_key
+        headers["Authorization"] = f"Bearer {api_key}"
 
     session = await client._get_session()
     ssl_context = await client.get_ssl_context() if client else None

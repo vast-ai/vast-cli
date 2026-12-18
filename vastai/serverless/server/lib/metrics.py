@@ -157,6 +157,7 @@ class Metrics:
         )
         self.system_metrics.model_is_loaded = True
         self.model_metrics.max_throughput = max_throughput
+        self.update_pending = True
 
     def _benchmark_started(self, runs_total: int) -> None:
         self.system_metrics.benchmark_runs_total = runs_total

@@ -161,6 +161,7 @@ vast.delete_ssh_key(id=5)
 members = vast.show_members()
 vast.invite_member(email="user@example.com", role="developer")
 vast.remove_member(id=7)
+vast.set_member_spend_limit("user@example.com", 500.0, limit_usd_per_day=20.0)   # id, email or username; None removes
 ```
 
 ## SyncClient (Low-Level Sync)

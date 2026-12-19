@@ -1,9 +1,10 @@
 """CLI commands for managing teams."""
 
 import json
+from datetime import datetime, timezone
 
 from vastai.cli.parser import argument
-from vastai.cli.display import deindent
+from vastai.cli.display import deindent, display_table, team_member_fields
 from vastai.api import teams as teams_api
 
 
@@ -167,6 +168,16 @@ def invite__member(args):
 @parser.command(
     usage="vastai show members",
     help="Show your team members",
+    epilog=deindent("""
+        Lists the members of your current team (call it with a team API key): user id, email and roles.
+
+        The team owner, and members whose role may set spend limits, also see each member's spend limit:
+          Limit $       the allowance, from the day the limit was first set
+          Per Day $     dollars a day the allowance grows by
+          Spent $       what the member has spent on the team since then
+          Since (UTC)   the first day counted
+        A member without a limit shows "-" in those columns.
+    """),
 )
 def show__members(args):
     """Show team members."""
@@ -174,8 +185,58 @@ def show__members(args):
     result = teams_api.show_members(client)
     if args.raw:
         return result
-    else:
-        print(result)
+    display_table(result.get("members", []) if isinstance(result, dict) else result, team_member_fields)
+
+
+@parser.command(
+    argument("member", help="user id, email or username of the team member", type=str),
+    argument("--limit", help="spend allowance in dollars", type=float),
+    argument("--per-day", help="dollars a day the allowance grows by, from the day the limit is first set", type=float, default=0.0),
+    argument("--remove", help="remove the member's limit", action="store_true"),
+    usage="vastai set member-spend-limit MEMBER (--limit USD [--per-day USD] | --remove)",
+    help="Set or remove a team member's spend limit",
+    epilog=deindent("""
+        Caps what a member of your current team can spend from the team's balance. Call it with a team API key.
+
+        The limit is --limit dollars plus --per-day dollars for each day from the day the limit is first set, and the
+        member's spend counts from that day. Creating or starting work that would carry the member past it is refused;
+        nothing already running is stopped. Setting a new limit replaces the old one; the counting day stays.
+
+        The team owner sets anyone's limit. A member whose role may set limits sets the limits of members who
+        cannot; only the owner changes the owner's limit or that of a member who sets limits.
+
+        MEMBER is the user id, email or username shown by `vastai show members`.
+
+        Examples:
+            vastai set member-spend-limit alice@example.com --limit 500
+            vastai set member-spend-limit 12345 --limit 100 --per-day 20
+            vastai set member-spend-limit alice@example.com --remove
+    """),
+)
+def set__member_spend_limit(args):
+    """Set or remove a team member's spend limit."""
+    if args.remove == (args.limit is not None):
+        print("Error: give either --limit or --remove")
+        return
+    if args.remove and args.per_day:
+        print("Error: --per-day needs --limit")
+        return
+    client = get_client(args)
+    try:
+        member = teams_api.find_member(teams_api.show_members(client), args.member)
+    except ValueError as e:
+        print(f"Error: {e}; see `vastai show members`")
+        return
+    result = teams_api.set_member_spend_limit(client, member["id"], None if args.remove else args.limit, args.per_day)
+    if args.raw:
+        return result
+    who = member.get("email") or member["id"]
+    if result.get("spend_limit_usd") is None:
+        print(f"Removed the spend limit of {who}")
+        return
+    print(f"Spend limit of {who}: ${result['spend_limit_usd']:.2f} plus ${result.get('spend_limit_usd_per_day') or 0:.2f} a day")
+    if result.get("spend_usd") is not None:
+        print(f"Spent since {datetime.fromtimestamp(result['spend_since'], tz=timezone.utc):%Y-%m-%d}: ${result['spend_usd']:.2f}")
 
 
 @parser.command(

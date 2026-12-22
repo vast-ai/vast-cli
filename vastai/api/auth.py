@@ -317,7 +317,7 @@ def tfa_delete(client, code=None, backup_code=None, method_type=None, secret=Non
     return r.json()
 
 
-def tfa_login(client, code=None, backup_code=None, method_type=None, secret=None, method_id=None):
+def tfa_login(client, code=None, backup_code=None, method_type=None, secret=None, method_id=None, lifetime_sec=None):
     """Complete 2FA login by verifying code.
 
     POST /api/v0/tfa/
@@ -329,6 +329,8 @@ def tfa_login(client, code=None, backup_code=None, method_type=None, secret=None
         method_type (str, optional): 2FA method type ('email', 'sms', 'totp').
         secret (str, optional): Secret token (required for SMS or Email).
         method_id (str, optional): 2FA Method ID.
+        lifetime_sec (int, optional): Seconds the session lives, at least 60; the server caps it at 24 hours
+            (the default) and at the end of the API key the request is made with.
 
     Returns:
         dict: API response data including session_key and
@@ -342,6 +344,8 @@ def tfa_login(client, code=None, backup_code=None, method_type=None, secret=None
         secret=secret,
     )
 
+    if lifetime_sec is not None:
+        payload["lifetime_sec"] = lifetime_sec
     r = client.post("/api/v0/tfa/", json_data=payload)
     r.raise_for_status()
     return r.json()

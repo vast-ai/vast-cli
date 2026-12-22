@@ -22,11 +22,18 @@ parser = _get_parser()
     argument("--name", help="name of the api-key", type=str),
     argument("--permission_file", help="file path for json encoded permissions, see https://vast.ai/docs/cli/roles-and-permissions for more information", type=str),
     argument("--key_params", help="optional wildcard key params for advanced keys", type=str),
-    usage="vastai create api-key --name NAME --permission_file PERMISSIONS",
+    argument("--lifetime", help="seconds until the key expires (60 to 315360000); omit for a key that never expires", type=int),
+    usage="vastai create api-key --name NAME --permission_file PERMISSIONS [--lifetime SECONDS]",
     help="Create a new api-key with restricted permissions. Can be sent to other users and teammates",
     epilog=deindent("""
         In order to create api keys you must understand how permissions must be sent via json format.
         You can find more information about permissions here: https://vast.ai/docs/cli/roles-and-permissions
+
+        A key never expires later than the key you create it with. Without --lifetime it expires when that key
+        does, or never.
+
+        Example:
+         vastai create api-key --name ci --permission_file perms.json --lifetime 2592000   # 30 days
     """)
 )
 def create__api_key(args):
@@ -35,7 +42,8 @@ def create__api_key(args):
     try:
         client = get_client(args)
         permissions = load_permissions_from_file(args.permission_file)
-        result = keys_api.create_api_key(client, name=args.name, permissions=permissions, key_params=args.key_params)
+        result = keys_api.create_api_key(client, name=args.name, permissions=permissions, key_params=args.key_params,
+                                         lifetime_sec=args.lifetime)
         print("api-key created {}".format(result))
     except FileNotFoundError:
         print("Error: Permission file '{}' not found.".format(args.permission_file))

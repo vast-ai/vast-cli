@@ -537,7 +537,8 @@ def tfa__delete(args):
     argument("-s", "--secret", help="Secret token from previous login step (required for SMS or Email 2FA)", type=str, default=None),
     argument("-bc", "--backup-code", mutex_group='code_grp', required=True, help="One-time backup code (alternative to regular 2FA code)", type=str, default=None),
     argument("-id", "--method-id", mutex_group="type_grp", help="2FA Method ID if you have more than one of the same type ('id' from `tfa status`)", type=str, default=None),
-    usage="vastai tfa login [--code CODE] [--method-type METHOD_TYPE] [--secret SECRET] [--backup-code BACKUP_CODE]",
+    argument("--lifetime", help="seconds the session lives (at least 60; at most 86400, the default)", type=int, default=None),
+    usage="vastai tfa login [--code CODE] [--method-type METHOD_TYPE] [--secret SECRET] [--backup-code BACKUP_CODE] [--lifetime SECONDS]",
     help="Complete 2FA login by verifying code",
     epilog=deindent("""
         Complete Two-Factor Authentication login by providing the 2FA code.
@@ -552,6 +553,9 @@ def tfa__delete(args):
          vastai tfa login --method-type sms --code 123456 --secret abc123def456
          vastai tfa login -t email -c 123456 -s abc123def456
          vastai tfa login --backup-code ABCD-EFGH-IJKL
+         vastai tfa login --method-type totp -c 123456 --lifetime 3600   # a one-hour session
+
+        A session never outlives the API key you log in with.
     """),
 )
 def tfa__login(args):
@@ -563,6 +567,7 @@ def tfa__login(args):
         response_data = auth_api.tfa_login(
             client, code=args.code, backup_code=args.backup_code,
             method_type=args.method_type, secret=args.secret, method_id=args.method_id,
+            lifetime_sec=args.lifetime,
         )
 
         if "session_key" in response_data:

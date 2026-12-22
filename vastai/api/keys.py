@@ -99,7 +99,7 @@ def detach_ssh(client: VastClient, instance_id: int, ssh_key_id: str) -> dict:
 
 
 def create_api_key(client: VastClient, name: str, permissions: dict = None,
-                   key_params: str = None) -> dict:
+                   key_params: str = None, lifetime_sec: int = None) -> dict:
     """Create a new API key.
 
     Args:
@@ -107,15 +107,19 @@ def create_api_key(client: VastClient, name: str, permissions: dict = None,
         name: Name for the new API key.
         permissions: Dict of permissions for the key.
         key_params: Optional key parameters string.
+        lifetime_sec: Optional seconds until the key expires (60 to 315360000). The server caps it at the end
+            of the key the request is made with; omitted, the key never expires unless that key does.
 
     Returns:
-        Response dict with created API key info.
+        Response dict with created API key info, including expires_at (null when it never expires).
     """
     json_blob = {"name": name}
     if permissions is not None:
         json_blob["permissions"] = permissions
     if key_params is not None:
         json_blob["key_params"] = key_params
+    if lifetime_sec is not None:
+        json_blob["lifetime_sec"] = lifetime_sec
     r = client.post("/auth/apikeys/", json_data=json_blob)
     r.raise_for_status()
     return r.json()

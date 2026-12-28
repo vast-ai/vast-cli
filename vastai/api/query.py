@@ -343,7 +343,7 @@ def parse_query(query_str: str, res: Dict = None, fields = {}, field_alias = {},
 
         v = res.setdefault(field, {})
 
-        if (field == "driver_version") and ('.' in value):
+        if (field == "driver_version") and ('.' in value) and (op_name not in ["in", "notin"]):
             value = numeric_version(value)
 
         if not field in fields:
@@ -372,8 +372,28 @@ def parse_query(query_str: str, res: Dict = None, fields = {}, field_alias = {},
             value = [x.replace('_', ' ')    for x in value]
             value = [x.strip('\"')          for x in value]
 
+        if (field == "driver_version") and isinstance(value, list):
+            versions = []
+            for x in value:
+                version = x
+                if '.' in x:
+                    version = numeric_version(x)
+                if (version is None) or (isinstance(version, str) and not version.isdigit()):
+                    raise ValueError("Invalid version {!r} in {} list. Expected format: X.X.X".format(x, field))
+                versions.append(version)
+            value = versions
+
         if field in field_multiplier:
-            value = float(value) * field_multiplier[field]
+            if isinstance(value, list):
+                numbers = []
+                for x in value:
+                    try:
+                        numbers.append(float(x) * field_multiplier[field])
+                    except ValueError:
+                        raise ValueError("Invalid number {!r} in {} list.".format(x, field)) from None
+                value = numbers
+            else:
+                value = float(value) * field_multiplier[field]
             v[op_name] = value
         else:
             #print(value)

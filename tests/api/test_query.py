@@ -181,6 +181,83 @@ class TestParseQuery:
         assert result["gpu_name"]["eq"] == "RTX 4090"
 
 
+class TestParseQueryLists:
+    """in / notin lists on fields that are multiplied or version-converted."""
+
+    @pytest.mark.parametrize("field", ["gpu_ram", "cpu_ram", "gpu_total_ram"])
+    @pytest.mark.parametrize("op,op_name", [("in", "in"), ("notin", "notin"), ("not in", "notin"), ("nin", "notin")])
+    def test_ram_list_multiplied(self, field, op, op_name):
+        result = parse_query(f"{field} {op} [24,48]", fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {field: {op_name: [24000.0, 48000.0]}}
+
+    def test_duration_list_multiplied(self):
+        result = parse_query("duration in [1,2.5]", fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {"duration": {"in": [86400.0, 216000.0]}}
+
+    def test_multiplied_list_single_item(self):
+        result = parse_query("gpu_ram in [24]", fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {"gpu_ram": {"in": [24000.0]}}
+
+    def test_multiplied_list_non_number_raises_value_error(self):
+        with pytest.raises(ValueError, match="gpu_ram"):
+            parse_query("gpu_ram in [24,lots]", fields=offers_fields, field_multiplier=offers_mult)
+
+    def test_driver_version_list_converted(self):
+        result = parse_query("driver_version in [535.86.05,550.54.15]", fields=offers_fields)
+        expected = [
+            parse_query("driver_version=535.86.05", fields=offers_fields)["driver_version"]["eq"],
+            parse_query("driver_version=550.54.15", fields=offers_fields)["driver_version"]["eq"],
+        ]
+        assert expected == [535086005, 550054015]
+        assert result == {"driver_version": {"in": expected}}
+
+    def test_driver_version_notin_list_converted(self):
+        result = parse_query("driver_version notin [535.86.05]", fields=offers_fields)
+        assert result == {"driver_version": {"notin": [535086005]}}
+
+    def test_driver_version_numeric_list_unchanged(self):
+        result = parse_query("driver_version in [535086005,550054015]", fields=offers_fields)
+        assert result == {"driver_version": {"in": ["535086005", "550054015"]}}
+
+    @pytest.mark.parametrize("bad", ["1.2", "a.b.c", "1.2.3.4", "latest"])
+    def test_driver_version_list_invalid_raises_value_error(self, bad):
+        with pytest.raises(ValueError, match="driver_version"):
+            parse_query(f"driver_version in [535.86.05,{bad}]", fields=offers_fields)
+
+    # Queries that worked before must keep their exact results.
+    def test_gpu_name_list_unchanged(self):
+        result = parse_query("gpu_name in [RTX_3090,RTX_4090]", fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {"gpu_name": {"in": ["RTX 3090", "RTX 4090"]}}
+
+    def test_gpu_name_quoted_list_unchanged(self):
+        result = parse_query('gpu_name notin ["RTX 3090","A100"]', fields=offers_fields)
+        assert result == {"gpu_name": {"notin": ["RTX 3090", "A100"]}}
+
+    def test_quoted_name_unchanged(self):
+        result = parse_query('gpu_name="RTX 4090"', fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {"gpu_name": {"eq": "RTX 4090"}}
+
+    def test_single_multiplied_values_unchanged(self):
+        result = parse_query(
+            "gpu_ram>=24 cpu_ram<64 gpu_total_ram=80 duration>=1",
+            fields=offers_fields, field_multiplier=offers_mult,
+        )
+        assert result == {
+            "gpu_ram": {"gte": 24000.0},
+            "cpu_ram": {"lt": 64000.0},
+            "gpu_total_ram": {"eq": 80000.0},
+            "duration": {"gte": 86400.0},
+        }
+
+    def test_single_driver_version_unchanged(self):
+        assert parse_query("driver_version=535.86.05", fields=offers_fields) == {"driver_version": {"eq": 535086005}}
+        assert parse_query("driver_version>=535086005", fields=offers_fields) == {"driver_version": {"gte": "535086005"}}
+
+    def test_plain_list_unchanged(self):
+        result = parse_query("num_gpus in [1,2,4]", fields=offers_fields, field_multiplier=offers_mult)
+        assert result == {"num_gpus": {"in": ["1", "2", "4"]}}
+
+
 class TestFieldSets:
     def test_offers_fields_not_empty(self):
         assert len(offers_fields) > 0

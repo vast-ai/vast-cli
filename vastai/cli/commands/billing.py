@@ -664,10 +664,12 @@ def show__ipaddrs(args):
 # ---------------------------------------------------------------------------
 
 def server_message(error):
-    """The server's msg for a refused request (403 not_your_subaccount, 409 idempotency_key_reused, ...), else the error."""
+    """Show the server's guidance alone for transfer limits and keep diagnostic codes for other errors."""
     response = getattr(error, "response", None)
     try:
         body = response.json()
+        if response.status_code == 400 and body.get("error") == "transfer_limit_reached":
+            return body.get("msg") or "Transfer limit reached"
         return f"{body.get('error', response.status_code)}: {body.get('msg', '')}".strip()
     except Exception:
         return str(error)

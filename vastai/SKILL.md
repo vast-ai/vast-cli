@@ -274,9 +274,8 @@ vastai delete template <id>                              # Delete template
 
 ```bash
 vastai set api-key <key>                                 # Save API key locally
-vastai show api-key <id>                                 # Show a specific key
 vastai show api-keys                                     # List all your API keys
-vastai create api-key --name "ci" --permissions '{...}'  # Create restricted key
+vastai create api-key --name "ci" --permission_file perms.json  # Create restricted key (see below)
 vastai delete api-key <id>                               # Delete key
 vastai reset api-key                                     # Reset main key (get new from console)
 vastai show user                                         # Account info, credit balance
@@ -284,6 +283,18 @@ vastai show audit-logs                                   # Account action histor
 vastai show connections                                  # Cloud storage connections
 vastai show ipaddrs                                      # IP address history
 ```
+
+`perms.json` holds a permission tree: `api`, then categories, optionally routes, methods and constraints. A key gets
+what the file names, and a server-set group of default account routes (see the link). Constrain the method, not just the route. This key can only stop instance 1227:
+
+```json
+{"api": {"instance_write": {"api.instance": {"PUT": {"constraints": {
+    "id": {"eq": 1227}, "state": {"eq": "stopped"}, "label": {"eq": null}}}}}}}
+```
+
+Constraints placed on a route without a method apply to every method of that route (`api.instance` also takes
+`DELETE`). Use `eq`, `neq` or ranges for IDs; `in` and `notin` compare the value as sent and miss path IDs. Full
+rules: https://docs.vast.ai/cli/permissions
 
 ### Billing
 

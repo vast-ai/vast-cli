@@ -704,9 +704,6 @@
       "GET": "instance_read",
       "POST": "instance_write"
     },
-    "/api/v0/users/{user_id}/templates/autoscaler/": {
-      "GET": "instance_read"
-    },
     "/api/v0/users/{user_id}/templates/popular/": {
       "GET": "instance_read"
     },

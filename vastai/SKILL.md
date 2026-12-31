@@ -149,7 +149,9 @@ vastai create instance <id> --image vastai/comfy:@vastai-automatic-tag --disk 40
 
 > **Poll loop warning:** If `actual_status` becomes `exited`, `unknown`, or `offline` it will never reach `running`. Always add a timeout and error branch — otherwise your script loops forever while disk charges accrue. Destroy and retry with a different offer.
 
-> **Charges:** Storage charges begin at creation. GPU charges begin when status reaches `running`.
+> **Charges:** Storage charges begin at creation. GPU charges begin when status reaches `running`. Internet traffic is billed per GB in both directions, at a rate set by each host (`inet_down_cost` / `inet_up_cost` in the offer, $/GB).
+>
+> `dph_total` covers GPU and storage only, not traffic. When a job downloads large models, traffic can cost more than the GPU, so compare offers by `dph_total * hours + inet_down_cost * GB_downloaded`.
 
 ### Interruptible (spot) rentals
 
@@ -172,7 +174,7 @@ vastai search benchmarks                                 # Search benchmarks
 vastai search invoices                                   # Search invoice history
 ```
 
-**search offers flags:** `--type on-demand|reserved|bid`, `--order/-o FIELD[-]`, `--limit`, `--storage GB`, `--no-default/-n`
+**search offers flags:** `--type on-demand|reserved|bid`, `--order/-o FIELD[-]`, `--limit`, `--storage GB` (disk size included in `dph_total`, default 5; set it to your `--disk`), `--no-default/-n`
 
 ### SSH & File Transfer
 

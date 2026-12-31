@@ -1,4 +1,6 @@
 """Team CRUD operations, members, and roles."""
+from typing import Optional
+
 from vastai.api.client import VastClient
 
 
@@ -76,6 +78,45 @@ def remove_member(client: VastClient, id: int) -> dict:
     r = client.delete(f"/team/members/{id}/")
     r.raise_for_status()
     return r.json()
+
+
+def set_member_spend_limit(client: VastClient, id: int, limit_usd: Optional[float],
+                           limit_usd_per_day: float = 0.0) -> dict:
+    """Set a team member's spend limit, or remove it.
+
+    The limit is `limit_usd` plus `limit_usd_per_day` for each day from the one the limit was first set, and the
+    member's spend counts from that day. Work that would carry the member past it is refused when it is created or
+    started; nothing running is stopped. The team owner sets anyone's limit; a member whose role may set limits sets
+    the limits of members who cannot. Call it with a team API key.
+
+    Args:
+        client: VastClient instance.
+        id: User id of the member (see show_members, or find_member).
+        limit_usd: Allowance in dollars; None removes the limit.
+        limit_usd_per_day: Dollars a day the allowance grows by. Must be 0 when removing.
+
+    Returns:
+        Response dict with the member's limit, spend_usd and spend_since.
+    """
+    body = {"limit_usd": limit_usd}
+    if limit_usd is not None:
+        body["limit_usd_per_day"] = limit_usd_per_day
+    r = client.put(f"/team/members/{id}/spend_limit/", json_data=body)
+    r.raise_for_status()
+    return r.json()
+
+
+def find_member(members, who: str) -> dict:
+    """The member in `members` (show_members' result) whose id, email or username is `who`.
+
+    Raises:
+        ValueError: when no member, or more than one, matches.
+    """
+    rows = members.get("members", []) if isinstance(members, dict) else members
+    found = [m for m in rows if who in (str(m.get("id")), m.get("email"), m.get("username"))]
+    if len(found) != 1:
+        raise ValueError(f"{'no' if not found else 'more than one'} team member matches {who!r}")
+    return found[0]
 
 
 def create_team_role(client: VastClient, name: str, permissions: dict) -> dict:

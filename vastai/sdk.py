@@ -565,6 +565,12 @@ class VastAI:
         """Remove a member from the team."""
         return teams.remove_member(self.client, id)
 
+    def set_member_spend_limit(self, member, limit_usd: Optional[float], limit_usd_per_day: float = 0.0) -> dict:
+        """Set a team member's spend limit, or remove it with limit_usd=None. `member` is their user id, email or
+        username."""
+        member_id = member if isinstance(member, int) else teams.find_member(self.show_members(), str(member))["id"]
+        return teams.set_member_spend_limit(self.client, member_id, limit_usd, limit_usd_per_day)
+
     def show_team_roles(self) -> list[dict]:
         """Show all team roles."""
         return teams.show_team_roles(self.client)

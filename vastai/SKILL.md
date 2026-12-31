@@ -300,9 +300,11 @@ vastai show deposit <id>                                 # Reserved instance dep
 
 ```bash
 vastai create team --team-name "myteam"                  # Create team; your key stays on your personal account
-vastai show members                                      # List team members
+vastai show members                                      # List team members (with limits and spend, for those who set limits)
 vastai invite member --email user@example.com            # Invite member
 vastai remove member <id>                                # Remove member
+vastai set member-spend-limit <id|email> --limit 500 [--per-day 20]   # Cap a member's spend (team key)
+vastai set member-spend-limit <id|email> --remove        # Remove the cap
 vastai create team-role --name "viewer" ...              # Create role
 vastai show team-role <id>                               # Role details
 vastai show team-roles                                   # List roles

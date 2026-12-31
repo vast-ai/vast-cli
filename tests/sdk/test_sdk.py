@@ -568,3 +568,28 @@ class TestNotImplemented:
     def test_self_test_machine(self, sdk):
         with pytest.raises(NotImplementedError):
             sdk.self_test_machine(1)
+
+
+class TestSetMemberSpendLimit:
+    MEMBERS = [{"id": 42, "email": "alice@example.com", "username": "alice"},
+               {"id": 43, "email": "bob@example.com", "username": "bob"}]
+
+    def test_by_email_resolves_the_id(self, sdk):
+        sdk.client.get.return_value.json.return_value = self.MEMBERS
+        sdk.client.put.return_value.json.return_value = {"success": True}
+        sdk.set_member_spend_limit("bob@example.com", 250.0, limit_usd_per_day=5.0)
+        call = sdk.client.put.call_args
+        assert call[0][0] == "/team/members/43/spend_limit/"
+        assert call[1]["json_data"] == {"limit_usd": 250.0, "limit_usd_per_day": 5.0}
+
+    def test_an_int_is_the_id_and_none_removes(self, sdk):
+        sdk.client.put.return_value.json.return_value = {"success": True}
+        sdk.set_member_spend_limit(42, None)
+        sdk.client.get.assert_not_called()
+        assert sdk.client.put.call_args[1]["json_data"] == {"limit_usd": None}
+
+    def test_an_unknown_member_raises(self, sdk):
+        sdk.client.get.return_value.json.return_value = self.MEMBERS
+        with pytest.raises(ValueError):
+            sdk.set_member_spend_limit("carol", 1.0)
+        sdk.client.put.assert_not_called()

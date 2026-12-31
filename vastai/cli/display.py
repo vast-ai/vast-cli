@@ -345,6 +345,16 @@ user_fields = (
     ("username", "Username", "{}", None, True)
 )
 
+team_member_fields = (
+    ("id", "ID", "{}", None, False),
+    ("email", "Email", "{}", None, True),
+    ("roles", "Roles", "{}", lambda x: ",".join(x) or "-", True),
+    ("spend_limit_usd", "Limit $", "{:0.2f}", None, False),
+    ("spend_limit_usd_per_day", "Per Day $", "{:0.2f}", None, False),
+    ("spend_usd", "Spent $", "{:0.2f}", None, False),
+    ("spend_since", "Since (UTC)", "{}", lambda x: datetime.fromtimestamp(x, tz=timezone.utc).strftime('%Y-%m-%d'), True),
+)
+
 connection_fields = (
     ("id", "ID", "{}", None, True),
     ("name", "NAME", "{}", None, True),

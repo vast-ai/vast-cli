@@ -145,6 +145,17 @@ class TestTransferCredit:
         args.func(args)
         assert "not_your_subaccount: sender must be one of your sub-accounts" in capsys.readouterr().out
 
+    @pytest.mark.parametrize("msg", [
+        "You can send $10 now and the full $50 in 3 hours. Verify your identity to raise your limit.",
+        None,
+    ])
+    def test_transfer_limit_omits_raw_code(self, parse_argv, patch_get_client, mock_response, capsys, msg):
+        body = {"success": False, "error": "transfer_limit_reached", "msg": msg}
+        patch_get_client.put.return_value = mock_response(400, body)
+        args = parse_argv(["transfer", "credit", "-r", "user@test.com", "-a", "50", "--skip"])
+        args.func(args)
+        assert capsys.readouterr().out == f"Failed with error: {msg or 'Transfer limit reached'}\n"
+
 
 class TestSubaccountSpend:
     def test_show_subaccounts_shows_total_spend(self, parse_argv, patch_get_client, mock_response, capsys):

@@ -29,17 +29,31 @@ pip install vastai
 vastai set api-key <YOUR_API_KEY>                   # Authenticate (one-time); Create API Key in account at https://console.vast.ai/manage-keys/
 vastai show user                                    # Verify auth + check balance
 vastai create ssh-key "$(cat ~/.ssh/id_ed25519.pub)" # Register SSH key: pass the key text, not the file path (do BEFORE create)
-vastai search offers 'gpu_name=RTX_4090 num_gpus=1 verified=true direct_port_count>=1 rentable=true' -o 'dlperf_usd-'
-# Note the offer ID from the output
-vastai create instance <OFFER_ID> --image pytorch/pytorch:@vastai-automatic-tag --disk 20 --ssh --direct --cancel-unavail
+vastai search offers 'gpu_name=RTX_4090 num_gpus=1 dph_total<=0.60 reliability>0.98 direct_port_count>=1' --storage 40 -o 'dph_total' --limit 20 --raw
+# 0.60 = the user's maximum $/hr; --storage = the disk you will rent. Note the offer ID, and check its bandwidth prices (Rules for agents)
+vastai create instance <OFFER_ID> --image pytorch/pytorch:@vastai-automatic-tag --disk 40 --ssh --direct --cancel-unavail --label <job-name>
 # Automatically grab appropriate image tag; Response:  {"success": true, "new_contract": <INSTANCE_ID>}
 vastai show instance <INSTANCE_ID>                  # Poll until actual_status == "running" (see Instance status values below)
 vastai ssh-url <INSTANCE_ID>                        # Get SSH connection string
 vastai copy local:./data/ C.<INSTANCE_ID>:/workspace/ # Upload files (the C. prefix is required)
 vastai destroy instance <INSTANCE_ID> -y             # Clean up (stops all billing; -y skips confirmation)
+vastai show instances --raw                         # Confirm the instance is gone
 ```
 
 API key: https://console.vast.ai/manage-keys/
+
+## Rules for agents
+
+Renting spends the user's money, and destroying deletes their data for good. Follow these on every task.
+
+1. **Agree a price limit before searching.** If the user gave no budget, ask for a maximum $/hr and put it in every search (`dph_total<=0.60`). `dph_total` is the hourly price of the whole offer, not per GPU, so always set `num_gpus`. Before renting, tell the user the GPU model, GPU count, $/hr and $/day, and get a yes if the price is over their limit or they gave none. If nothing fits, report the cheapest match instead of raising the limit yourself. `create instance` has no price limit of its own for on-demand rentals, so check `dph_total` in `show instance <id> --raw` right after creating.
+2. **Price the whole job, not the hourly rate.** Bandwidth is billed per GB in both directions, at a rate each host sets, and is not part of `dph_total`. Estimate GPU hours × `dph_total` + GB down × `inet_down_cost` + GB up × `inet_up_cost` (both in $/GB; read them from `--raw` output), and warn the user when bandwidth would cost more than the GPU. Search with `--storage` equal to your `--disk`: search prices only 5 GB of disk by default, and the `dph_total` filter is applied before disk cost is added, so rent only an offer whose returned `dph_total` is within the limit.
+3. **Ask before you** add credit or change billing, destroy an instance or volume that holds data, rent above the agreed limit, or raise a bid. Repeat exact dollar amounts back first. Running out of credit is not a spending cap: at $0 instances are stopped but keep billing storage, and a saved card is charged for the negative balance even if auto top-up was never set up.
+4. **Plan teardown before you start.** Destroy in a `finally` or `trap` block, give the job a maximum run time, then run `vastai show instances --raw` and confirm the ID is gone. For unattended jobs, also run a watchdog somewhere other than the instance or your own session: an instance keeps billing after your session ends.
+5. **Check results, not exit codes.** A failed API call prints its error to stderr and still exits 0, and `destroy` without `-y` prints `Aborted.` and exits 0 when there is no terminal. Treat any stderr output as a failure, check `success` in the `create instance --raw` response, and confirm every change by reading it back (`show instance <id> --raw`, `show instances --raw`).
+6. **Don't retry a create blindly.** Give each create a unique `--label`. If it times out or returns no `new_contract`, run `vastai show instances --raw` and look for the label before trying again: a second create can rent a second machine.
+7. **Test the machine before real work.** Filter on `reliability>0.98`, but treat it as a filter, not a guarantee. In the first minute after SSH works, run `nvidia-smi` and `curl -sI https://huggingface.co` (or whichever site the job downloads from). If either fails, destroy the instance and rent a different machine before downloading anything large. For long jobs, save checkpoints off the instance.
+8. **Keep secrets and keys narrow.** Values passed in `--env` are returned by `show instances` to every API key on the account, so don't put tokens there: have the user save them as account env vars (`vastai create env-var HF_TOKEN <token>`), which the API never returns. The `create instance` response can include an `instance_api_key`: keep it out of logs and messages. If the user is making a key for you, suggest one scoped to instance management without billing: https://docs.vast.ai/cli/permissions
 
 ## Global flags
 
@@ -90,8 +104,8 @@ vastai show instance <id>                                # Poll single instance 
 vastai create instance <offer-id> --image pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime --disk 20 --ssh --direct --cancel-unavail
 # Response includes "new_contract": <id> — that is your instance ID
 vastai launch instance --gpu-name RTX_4090 --num-gpus 1 --image pytorch/pytorch
-vastai start instance <id>                               # Start stopped instance
-vastai stop instance <id>                                # Stop (preserves disk, no GPU charges)
+vastai start instance <id>                               # Start stopped instance (queued if its GPU is rented out)
+vastai stop instance <id>                                # Stop: keeps the disk, which still bills, but gives up the GPU
 vastai reboot instance <id>                              # Stop + start
 vastai destroy instance <id> -y                          # Delete permanently (irreversible; -y required for non-interactive use)
 vastai destroy instances <id1> <id2> -y                  # Batch delete (-y skips confirmation prompt)
@@ -111,17 +125,18 @@ vastai/pytorch:@vastai-automatic-tag             # PyTorch + CUDA
 vastai/linux-desktop:@vastai-automatic-tag       # Linux desktop (VNC/RDP)
 
 # vLLM — set model via env vars with huggingface model example
+# (HF_TOKEN comes from an account env var: vastai create env-var HF_TOKEN <token>. Don't pass tokens in --env)
 vastai create instance <id> --image vastai/vllm:@vastai-automatic-tag --disk 40 --ssh --direct --cancel-unavail \
-  --env '-e MODEL_NAME=Qwen/Qwen2.5-3B-Instruct -e HF_TOKEN=hf_xxx'
+  --env '-e MODEL_NAME=Qwen/Qwen2.5-3B-Instruct'
 
 # ComfyUI — set model checkpoint via env vars with huggingface model example
 vastai create instance <id> --image vastai/comfy:@vastai-automatic-tag --disk 40 --ssh --direct --cancel-unavail \
-  --env '-e CHECKPOINT_MODEL=black-forest-labs/FLUX.1-schnell -e HF_TOKEN=hf_xxx'
+  --env '-e CHECKPOINT_MODEL=black-forest-labs/FLUX.1-schnell'
 ```
 
 **create instance flags:**
 - `--image IMAGE` — Docker image
-- `--disk DISK` — Local disk in GB
+- `--disk DISK` — Local disk in GB (default 10; cannot be changed later)
 - `--ssh` / `--jupyter` — Connection type
 - `--direct` — Faster direct connections
 - `--label LABEL` — Instance label
@@ -159,18 +174,26 @@ vastai create instance <id> --image vastai/comfy:@vastai-automatic-tag --disk 40
 
 Interruptible (spot) instances are priced below on-demand instances, but can be interrupted at any time by a higher bid or by an on-demand rental of the same GPU. Note: `search offers --type bid` exposes `min_bid`, but `create instance` defaults to **on-demand at `dph_total`** unless you pass `--bid_price <floor>`. Always pass `--bid_price` after a `--type bid` search, otherwise the instance will be rented as an on-demand instance/price instead of as an interruptible.
 
-When outbid, the instance is stopped, not destroyed (`actual_status` reads `exited`), and storage charges continue. It resumes by itself when its bid wins again. To resume sooner, raise the bid:
+When outbid, the instance is stopped, not destroyed (`actual_status` reads `exited`), and storage charges continue. It resumes by itself when its bid wins again, so save checkpoints off the instance. In a `--type bid` search, filter and sort on `min_bid`: a `dph_total` filter still compares the on-demand price. To resume sooner, raise the bid (ask the user first):
 
 ```bash
 vastai change bid <id> --price 0.25                      # New bid in $/hr for the whole instance
 ```
 
+### Stopping, restarting and expiry
+
+- **Stopping gives up the GPU.** Another renter can take it, and `start instance` then answers `Required resources are currently unavailable, state change queued.` The instance stays `exited` until the GPU frees up, which can take hours or weeks, and storage bills the whole time. Before stopping, copy anything you need off the instance. When the job is finished: copy the results, check them, then destroy.
+- **A stopped instance can still be copied from.** `vastai copy C.<id>:/path local:./out`, instance-to-instance copy and `cloud copy` work without starting it, so data stays recoverable while a restart is queued.
+- **Every rental ends on its `end_date`.** Compare it with the job length before renting (`duration`: days as a search filter, seconds in `--raw` output) and while running (`end_date` in `show instance <id> --raw`). An expired instance is stopped, cannot restart unless the host extends the offer, and may be deleted 48 hours later: copy data off before then.
+- **Disk size is fixed at creation.** Allow for the image, models, outputs and about 20% spare. A `--disk` larger than the offer's `disk_space` is cut down to it without an error, so search with `--storage <GB>` (which also filters on disk size) and check `disk_space` after creating.
+- **Give loading a time limit.** `created` and `loading` already bill storage. If a new instance isn't `running` within 10–15 minutes (longer for very large images), read `status_msg`, destroy it, confirm it is gone, and pick an offer with a different `machine_id`.
+
 ### Search
 
 ```bash
 vastai search offers                                     # Default: verified, on-demand, sorted by score
-vastai search offers 'gpu_name=RTX_4090 num_gpus=1 verified=true direct_port_count>=1' -o 'dlperf_usd-'
-vastai search offers 'num_gpus>=4 reliability>0.99' -o 'num_gpus-'
+vastai search offers 'gpu_name=RTX_4090 num_gpus=1 dph_total<=0.60 direct_port_count>=1' --storage 40 -o 'dph_total' --limit 20
+vastai search offers 'num_gpus>=4 reliability>0.99' -o 'num_gpus-' --limit 20
 vastai search offers --type bid                          # Interruptible (spot) pricing
 vastai search offers --type reserved                     # Reserved pricing
 vastai search offers -n 'gpu_name=H100_SXM'             # No default filters: adds unverified and already-rented machines
@@ -181,6 +204,8 @@ vastai search invoices                                   # Search invoice histor
 ```
 
 **search offers flags:** `--type on-demand|reserved|bid`, `--order/-o FIELD[-]`, `--limit`, `--storage GB`, `--no-default/-n`
+
+Search has a daily quota, counted in offers returned rather than in requests, and it is lower for accounts with little payment history. A search without `--limit` returns up to 64 offers, so pass `--limit`, filter tightly and don't poll in a loop. When the quota runs out the CLI prints `Daily search row quota exhausted` with the reset time (00:00 UTC): stop searching, tell the user when it resets, and don't retry before then.
 
 ### SSH & File Transfer
 
@@ -338,6 +363,8 @@ vastai update env-var KEY newval                          # Update env var
 vastai delete env-var KEY                                 # Delete env var
 ```
 
+Account env vars are injected into every instance on the account and override a same-named `--env` value. The API never returns their values (`show env-vars` masks them), which makes them the place for tokens.
+
 ### Machine Management (hosts)
 
 ```bash
@@ -357,10 +384,14 @@ vastai unlist machine <id>                               # Remove from marketpla
 | Error | Cause | Fix |
 |-------|-------|-----|
 | `401 Unauthorized` | Invalid or expired API key | `vastai set api-key <new-key>` |
-| `Insufficient credits` | Account balance too low | Add credits at https://cloud.vast.ai/billing/ |
+| `Your account lacks credit; see the billing page.` | Account balance too low | Tell the user; adding credit is their decision (https://cloud.vast.ai/billing/) |
+| `Unrent some instances or try again in a few hours` or `You must verify your email` (API code `spend_limit_reached`) | Cap on the account's total $/hr. It rises with account age and with email and identity verification, and has nothing to do with credit | Don't retry or try other offers, and don't add credit. Tell the user, then rent something cheaper, destroy instances they no longer need, wait, or have them verify their email or identity in the console |
+| `Daily search row quota exhausted` (API code `search_quota_exceeded`) | Daily search quota used up | Stop searching and tell the user the reset time shown (00:00 UTC) |
+| `no_such_ask ... Instance type <id> is no longer available` | The offer was rented or withdrawn before your create, and `--cancel-unavail` kept it from becoming a stopped instance | Search again and pick another offer |
+| `Required resources are currently unavailable, state change queued` | On `start instance`: the GPU is rented to someone else | Don't loop. The start is queued with no time bound; copy data off if it is needed now |
 | `No offers found` | Filters too restrictive | Loosen price, then country, then GPU model. `-n` also drops the verified and rentable filters; to include unverified machines use `verified=any`, and ask the user first (no support or SLA on them) |
 | `Permission denied (publickey)` | Key missing from the instance, or a file path was saved as the key | Check `vastai show ssh-keys`, then `vastai attach ssh <id> "$(cat ~/.ssh/id_ed25519.pub)"` |
-| `Connection refused` | Instance not yet `running`, or SSH still starting | Poll `show instance <id>` until `actual_status == "running"`, then allow a minute or two and read `vastai logs <id>` |
+| `Connection refused` | Instance not yet `running`, or SSH still starting | Poll `show instance <id>` until `actual_status == "running"`, then allow a minute or two and read `vastai logs <id>`. If it still fails after one retry, copy off any data, destroy the instance and rent a different machine: it bills while you wait |
 | `@ERROR: Unknown module '<id>'` on `copy` | Instance written as a bare ID | Use `C.<id>:/path` |
 | `destroy instance` prints `Aborted.` or waits | Confirmation prompt with no terminal | Add `-y` flag: `vastai destroy instance <id> -y` |
 

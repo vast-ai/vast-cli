@@ -244,6 +244,8 @@ vastai cancel copy <cp_id>                               # Cancel a specific cop
 vastai cancel copy <dst-id>                              # Legacy instance ID shim
 ```
 
+For a copy to or from your machine the CLI runs `rsync` itself, and it exits 0 even when rsync fails, so check that the files arrived. The first copy to an instance can fail with `Permission denied (publickey)` for the first minute or so, while the host installs your key: wait and run it again.
+
 Instance and volume copy starts print `cp_id` when supplied by the server. A `copy_in_progress` conflict prints the holder copy ID, state, and `vastai cancel copy <cp_id>` command. Cancellation prints the current state without waiting; `cancelling` is not confirmation that the copy has stopped. Retry `cancel_failed` with the same command. Cloud copies retain their separate lifecycle.
 
 **cloud copy flags:** `--src`, `--dst`, `--instance`, `--connection`, `--transfer`
@@ -393,6 +395,7 @@ vastai unlist machine <id>                               # Remove from marketpla
 | `Permission denied (publickey)` | Key missing from the instance, or a file path was saved as the key | Check `vastai show ssh-keys`, then `vastai attach ssh <id> "$(cat ~/.ssh/id_ed25519.pub)"` |
 | `Connection refused` | Instance not yet `running`, or SSH still starting | Poll `show instance <id>` until `actual_status == "running"`, then allow a minute or two and read `vastai logs <id>`. If it still fails after one retry, copy off any data, destroy the instance and rent a different machine: it bills while you wait |
 | `@ERROR: Unknown module '<id>'` on `copy` | Instance written as a bare ID | Use `C.<id>:/path` |
+| `@ERROR: chroot failed` on `copy` | Host-side bug that hits accounts with more than one instance on the same machine | If the instance is running, copy over SSH instead (`scp -P <port> ...`); otherwise use `cloud copy` |
 | `destroy instance` prints `Aborted.` or waits | Confirmation prompt with no terminal | Add `-y` flag: `vastai destroy instance <id> -y` |
 
 ## URLs

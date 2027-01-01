@@ -77,7 +77,7 @@ def destroy__team(args):
     help="Add a new role to your team",
     epilog=deindent("""
         Creating a new team role involves understanding how permissions must be sent via json format.
-        You can find more information about permissions here: https://vast.ai/docs/cli/roles-and-permissions
+        You can find more information about permissions here: https://docs.vast.ai/cli/permissions
     """)
 )
 def create__team_role(args):

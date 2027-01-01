@@ -20,13 +20,13 @@ parser = _get_parser()
 
 @parser.command(
     argument("--name", help="name of the api-key", type=str),
-    argument("--permission_file", help="file path for json encoded permissions, see https://vast.ai/docs/cli/roles-and-permissions for more information", type=str),
+    argument("--permission_file", help="file path for json encoded permissions, see https://docs.vast.ai/cli/permissions for more information", type=str),
     argument("--key_params", help="optional wildcard key params for advanced keys", type=str),
     usage="vastai create api-key --name NAME --permission_file PERMISSIONS",
     help="Create a new api-key with restricted permissions. Can be sent to other users and teammates",
     epilog=deindent("""
         In order to create api keys you must understand how permissions must be sent via json format.
-        You can find more information about permissions here: https://vast.ai/docs/cli/roles-and-permissions
+        You can find more information about permissions here: https://docs.vast.ai/cli/permissions
     """)
 )
 def create__api_key(args):
